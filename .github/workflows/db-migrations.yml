@@ -53,7 +53,12 @@ jobs:
           done
 
       - name: Run schema tests
-        run: psql -v ON_ERROR_STOP=1 -f test/db/core_schema_test.sql
+        run: |
+          set -euo pipefail
+          for f in $(ls test/db/*.sql | sort); do
+            echo "Running $f"
+            psql -v ON_ERROR_STOP=1 -f "$f"
+          done
 
       - name: Roll back (down)
         run: |
@@ -66,9 +71,11 @@ jobs:
       - name: Verify the database is empty after rollback
         run: |
           set -euo pipefail
-          count="$(psql -tA -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")"
-          echo "tables left: $count"
-          test "$count" = "0"
+          tables="$(psql -tA -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")"
+          funcs="$(psql -tA -c "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'")"
+          echo "tables left: $tables, functions left: $funcs"
+          test "$tables" = "0"
+          test "$funcs" = "0"
 
       - name: Re-apply migrations (up)
         run: |
