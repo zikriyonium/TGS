@@ -3,6 +3,7 @@ package stations
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zikriyonium/TGS/internal/platform/apperr"
 	"github.com/zikriyonium/TGS/internal/platform/clock"
@@ -53,7 +54,7 @@ func TestStationValidateRejectsInvalidStations(t *testing.T) {
 		{"empty village", func(s *Station) { s.Village = "" }},
 		{"empty district", func(s *Station) { s.District = "" }},
 		{"empty state", func(s *Station) { s.State = "  " }},
-		{"zero creation time", func(s *Station) { s.CreatedAt = s.CreatedAt.AddDate(-100, 0, 0).Truncate(0); s.CreatedAt = s.CreatedAt.UTC(); s.CreatedAt = s.CreatedAt.Add(-s.CreatedAt.Sub(s.CreatedAt)); s.CreatedAt = s.ClosedAt }},
+		{"zero creation time", func(s *Station) { s.CreatedAt = time.Time{} }},
 		{"closed before created", func(s *Station) { s.ClosedAt = at(-1) }},
 		{"closed at creation time", func(s *Station) { s.ClosedAt = s.CreatedAt }},
 	}
