@@ -1,0 +1,39 @@
+name: Go mod tidy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tidy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+
+      - name: Run go mod tidy
+        run: go mod tidy
+
+      - name: Commit go.mod and go.sum if they changed
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain -- go.mod go.sum)" ]; then
+            echo "go.mod and go.sum are already tidy"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add go.mod go.sum
+          git commit -m "chore: go mod tidy"
+          git push
