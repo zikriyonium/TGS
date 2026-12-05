@@ -1,0 +1,699 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "TANZIL GEO SENTINEL API",
+    "version": "1.0.0",
+    "description": "Read API for the TANZIL farmer and station-admin apps. All endpoints need a Bearer access token issued by the identity provider. A station the caller cannot see is reported as 404, never 403. Timestamps are RFC 3339 in UTC. Hourly and daily windows are aligned to India Standard Time (UTC+05:30). Not in v1: forecast, advisory, alert acknowledgement, farmer access management and station-admin writes."
+  },
+  "servers": [
+    {
+      "url": "https://api.tgs.zeaipc.in.net",
+      "description": "Placeholder host. The real host is decided at deployment."
+    }
+  ],
+  "tags": [
+    { "name": "Me" },
+    { "name": "Stations" },
+    { "name": "Telemetry" },
+    { "name": "Alerts" }
+  ],
+  "security": [
+    { "bearerAuth": [] }
+  ],
+  "paths": {
+    "/v1/me": {
+      "get": {
+        "operationId": "getMe",
+        "tags": ["Me"],
+        "summary": "Who am I",
+        "description": "Returns the caller's subject and role assignments. No personal data such as e-mail is returned.",
+        "responses": {
+          "200": {
+            "description": "The caller.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Me" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/v1/me/push-tokens": {
+      "post": {
+        "operationId": "registerPushToken",
+        "tags": ["Me"],
+        "summary": "Register a push notification token",
+        "description": "Registers the FCM registration token of this device so the backend can send alert notifications. Registering the same token again returns the existing registration.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PushTokenRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The registration.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PushTokenRegistration" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/v1/me/push-tokens/{pushTokenId}": {
+      "delete": {
+        "operationId": "deletePushToken",
+        "tags": ["Me"],
+        "summary": "Remove a push notification token",
+        "description": "Call this when the user signs out so the device stops receiving notifications.",
+        "parameters": [
+          { "$ref": "#/components/parameters/PushTokenId" }
+        ],
+        "responses": {
+          "204": { "description": "The token was removed." },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/v1/stations": {
+      "get": {
+        "operationId": "listStations",
+        "tags": ["Stations"],
+        "summary": "List the stations the caller may see",
+        "description": "Ordered by station code. Use next_cursor to fetch the next page.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/Cursor" }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of stations.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/StationPage" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/v1/stations/{stationId}": {
+      "get": {
+        "operationId": "getStation",
+        "tags": ["Stations"],
+        "summary": "Get one station",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "The station.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Station" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/v1/stations/{stationId}/latest": {
+      "get": {
+        "operationId": "getLatestReading",
+        "tags": ["Telemetry"],
+        "summary": "Latest reading of a station",
+        "description": "The newest live sample. 404 with code reading_not_found when the station has not reported yet. A metric whose sensor is faulty is listed in faulted and is absent from values; it is never replaced by a guessed value.",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "The latest reading.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/LatestReading" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/v1/stations/{stationId}/health": {
+      "get": {
+        "operationId": "getStationHealth",
+        "tags": ["Telemetry"],
+        "summary": "Health of a station",
+        "description": "Connectivity status and a short health summary. The online and stale thresholds are server configuration.",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "The station health.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/StationHealth" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/v1/stations/{stationId}/history": {
+      "get": {
+        "operationId": "listHistory",
+        "tags": ["Telemetry"],
+        "summary": "Hourly or daily aggregates",
+        "description": "Aggregates whose window starts in [from, to), oldest first. The range may be at most 31 days for hour and 366 days for day. Every item carries sample_count, completeness and a partial flag: a partial window must not be shown as complete.",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" },
+          { "$ref": "#/components/parameters/GranularityParam" },
+          { "$ref": "#/components/parameters/From" },
+          { "$ref": "#/components/parameters/To" },
+          { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/Cursor" }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of aggregates.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HistoryPage" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/v1/stations/{stationId}/alerts": {
+      "get": {
+        "operationId": "listAlerts",
+        "tags": ["Alerts"],
+        "summary": "Alerts of a station",
+        "description": "Newest first. The alert engine is planned: until it exists this endpoint returns an empty list.",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" },
+          { "$ref": "#/components/parameters/AlertState" },
+          { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/Cursor" }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of alerts.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AlertPage" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Access token issued by the identity provider (Keycloak, OIDC)."
+      }
+    },
+    "parameters": {
+      "StationId": {
+        "name": "stationId",
+        "in": "path",
+        "required": true,
+        "description": "Internal station ID (UUID version 7).",
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "PushTokenId": {
+        "name": "pushTokenId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "description": "Maximum number of items per page.",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 }
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "description": "Opaque cursor from a previous response. Do not parse or build it.",
+        "schema": { "type": "string", "minLength": 1, "maxLength": 512 }
+      },
+      "GranularityParam": {
+        "name": "granularity",
+        "in": "query",
+        "required": true,
+        "schema": { "$ref": "#/components/schemas/Granularity" }
+      },
+      "From": {
+        "name": "from",
+        "in": "query",
+        "required": true,
+        "description": "Start of the range, inclusive.",
+        "schema": { "type": "string", "format": "date-time" }
+      },
+      "To": {
+        "name": "to",
+        "in": "query",
+        "required": true,
+        "description": "End of the range, exclusive.",
+        "schema": { "type": "string", "format": "date-time" }
+      },
+      "AlertState": {
+        "name": "state",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "enum": ["active", "all"], "default": "active" }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "The request is malformed or a value is out of range.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "The access token is missing, invalid or expired. Error codes: unauthenticated, token_invalid, token_expired.",
+        "headers": {
+          "WWW-Authenticate": {
+            "description": "Bearer challenge.",
+            "schema": { "type": "string" }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The resource does not exist or the caller may not see it.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "Rate limit exceeded.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait before retrying.",
+            "schema": { "type": "integer" }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "ServiceUnavailable": {
+        "description": "A dependency is temporarily unavailable. Retry with backoff.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait before retrying.",
+            "schema": { "type": "integer" }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Stable machine-readable code.",
+                "example": "station_not_found"
+              },
+              "message": {
+                "type": "string",
+                "description": "Safe, human-readable message.",
+                "example": "station not found"
+              }
+            }
+          }
+        }
+      },
+      "MetricName": {
+        "type": "string",
+        "enum": [
+          "temperature_c",
+          "humidity_pct",
+          "pressure_hpa",
+          "dew_point_c",
+          "soil_moisture_pct",
+          "rain_mm",
+          "battery_v"
+        ]
+      },
+      "Granularity": {
+        "type": "string",
+        "enum": ["hour", "day"]
+      },
+      "RoleName": {
+        "type": "string",
+        "enum": ["platform_admin", "station_admin", "farmer", "developer"]
+      },
+      "Severity": {
+        "type": "string",
+        "description": "Proposed levels; the original document names a severity but does not list levels.",
+        "enum": ["info", "warning", "critical"]
+      },
+      "HealthStatus": {
+        "type": "string",
+        "enum": ["online", "stale", "offline"]
+      },
+      "Assignment": {
+        "type": "object",
+        "required": ["role", "station_id"],
+        "properties": {
+          "role": { "$ref": "#/components/schemas/RoleName" },
+          "station_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Null for global roles."
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "required": ["subject", "assignments"],
+        "properties": {
+          "subject": { "type": "string" },
+          "assignments": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Assignment" }
+          }
+        }
+      },
+      "PushTokenRequest": {
+        "type": "object",
+        "required": ["token", "platform"],
+        "properties": {
+          "token": { "type": "string", "minLength": 1, "maxLength": 4096 },
+          "platform": { "type": "string", "enum": ["android"] }
+        }
+      },
+      "PushTokenRegistration": {
+        "type": "object",
+        "required": ["id", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Station": {
+        "type": "object",
+        "required": ["id", "code", "name", "village", "district", "state", "created_at", "closed_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "code": { "type": "string", "pattern": "^[A-Z0-9]{4,32}$" },
+          "name": { "type": "string", "maxLength": 24 },
+          "village": { "type": "string" },
+          "district": { "type": "string" },
+          "state": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "closed_at": { "type": "string", "format": "date-time", "nullable": true }
+        },
+        "example": {
+          "id": "018f0000-0000-7000-8000-000000000001",
+          "code": "TANZILREOTI",
+          "name": "Reoti",
+          "village": "Reoti",
+          "district": "Ballia",
+          "state": "Uttar Pradesh",
+          "created_at": "2026-12-01T00:00:00Z",
+          "closed_at": null
+        }
+      },
+      "StationPage": {
+        "type": "object",
+        "required": ["items", "next_cursor"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Station" }
+          },
+          "next_cursor": { "type": "string", "nullable": true }
+        }
+      },
+      "ReadingValues": {
+        "type": "object",
+        "description": "Values by metric. A metric without a value is simply absent.",
+        "additionalProperties": false,
+        "properties": {
+          "temperature_c": { "type": "number" },
+          "humidity_pct": { "type": "number" },
+          "pressure_hpa": { "type": "number" },
+          "dew_point_c": { "type": "number" },
+          "soil_moisture_pct": { "type": "number" },
+          "rain_mm": { "type": "number" },
+          "battery_v": { "type": "number" }
+        }
+      },
+      "LatestReading": {
+        "type": "object",
+        "required": [
+          "station_id",
+          "received_at",
+          "device_time",
+          "clock_synced",
+          "calibration_version",
+          "simulated",
+          "values",
+          "faulted",
+          "age_seconds"
+        ],
+        "properties": {
+          "station_id": { "type": "string", "format": "uuid" },
+          "received_at": { "type": "string", "format": "date-time" },
+          "device_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timestamp written by the device. Only trustworthy when clock_synced is true."
+          },
+          "clock_synced": { "type": "boolean" },
+          "calibration_version": { "type": "integer", "format": "int64", "minimum": 0, "maximum": 4294967295 },
+          "simulated": {
+            "type": "boolean",
+            "description": "True for data produced by the simulator. Never present simulated data as real."
+          },
+          "values": { "$ref": "#/components/schemas/ReadingValues" },
+          "faulted": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/MetricName" }
+          },
+          "age_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Seconds between received_at and the moment the response was produced."
+          }
+        },
+        "example": {
+          "station_id": "018f0000-0000-7000-8000-000000000001",
+          "received_at": "2026-12-04T09:31:00Z",
+          "device_time": "2026-12-04T09:30:58Z",
+          "clock_synced": true,
+          "calibration_version": 2,
+          "simulated": true,
+          "values": {
+            "temperature_c": 27.5,
+            "humidity_pct": 68,
+            "pressure_hpa": 1008.2,
+            "dew_point_c": 21.1,
+            "soil_moisture_pct": 42,
+            "rain_mm": 0,
+            "battery_v": 3.9
+          },
+          "faulted": [],
+          "age_seconds": 12
+        }
+      },
+      "StationHealth": {
+        "type": "object",
+        "required": ["station_id", "status", "last_seen_at", "battery_v", "faulted_metrics", "completeness_24h", "simulated"],
+        "properties": {
+          "station_id": { "type": "string", "format": "uuid" },
+          "status": { "$ref": "#/components/schemas/HealthStatus" },
+          "last_seen_at": { "type": "string", "format": "date-time", "nullable": true },
+          "battery_v": { "type": "number", "nullable": true },
+          "faulted_metrics": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/MetricName" }
+          },
+          "completeness_24h": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "nullable": true,
+            "description": "Share of expected samples received in the last 24 hours."
+          },
+          "simulated": { "type": "boolean" }
+        }
+      },
+      "MetricStats": {
+        "type": "object",
+        "required": ["count", "min", "max", "mean"],
+        "properties": {
+          "count": { "type": "integer", "minimum": 1 },
+          "min": { "type": "number" },
+          "max": { "type": "number" },
+          "mean": { "type": "number" }
+        }
+      },
+      "HistoryItem": {
+        "type": "object",
+        "required": [
+          "window_start",
+          "window_end",
+          "sample_count",
+          "expected_count",
+          "completeness",
+          "partial",
+          "simulated",
+          "calibration_versions",
+          "rain_total_mm",
+          "metrics"
+        ],
+        "properties": {
+          "window_start": { "type": "string", "format": "date-time" },
+          "window_end": { "type": "string", "format": "date-time" },
+          "sample_count": { "type": "integer", "minimum": 0 },
+          "expected_count": { "type": "integer", "minimum": 1 },
+          "completeness": { "type": "number", "minimum": 0, "maximum": 1 },
+          "partial": {
+            "type": "boolean",
+            "description": "True when the window is still open, incomplete, or built from partial parts."
+          },
+          "simulated": { "type": "boolean" },
+          "calibration_versions": {
+            "type": "array",
+            "items": { "type": "integer", "format": "int64", "minimum": 0 }
+          },
+          "rain_total_mm": { "type": "number", "minimum": 0 },
+          "metrics": {
+            "type": "object",
+            "description": "Statistics by metric name (see MetricName). Metrics without samples are absent.",
+            "additionalProperties": { "$ref": "#/components/schemas/MetricStats" }
+          }
+        },
+        "example": {
+          "window_start": "2026-12-04T09:30:00Z",
+          "window_end": "2026-12-04T10:30:00Z",
+          "sample_count": 236,
+          "expected_count": 240,
+          "completeness": 0.983,
+          "partial": false,
+          "simulated": true,
+          "calibration_versions": [2],
+          "rain_total_mm": 0,
+          "metrics": {
+            "temperature_c": { "count": 236, "min": 26.9, "max": 28.1, "mean": 27.5 }
+          }
+        }
+      },
+      "HistoryPage": {
+        "type": "object",
+        "required": ["items", "next_cursor"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/HistoryItem" }
+          },
+          "next_cursor": { "type": "string", "nullable": true }
+        }
+      },
+      "Alert": {
+        "type": "object",
+        "required": ["id", "station_id", "metric", "value", "limit", "severity", "raised_at", "cleared_at", "acknowledged_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "station_id": { "type": "string", "format": "uuid" },
+          "metric": { "$ref": "#/components/schemas/MetricName" },
+          "value": { "type": "number" },
+          "limit": { "type": "number" },
+          "severity": { "$ref": "#/components/schemas/Severity" },
+          "raised_at": { "type": "string", "format": "date-time" },
+          "cleared_at": { "type": "string", "format": "date-time", "nullable": true },
+          "acknowledged_at": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "AlertPage": {
+        "type": "object",
+        "required": ["items", "next_cursor"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Alert" }
+          },
+          "next_cursor": { "type": "string", "nullable": true }
+        }
+      }
+    }
+  }
+}
