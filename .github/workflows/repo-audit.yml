@@ -1,0 +1,201 @@
+name: Repo audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check delivered files and their latest versions
+        shell: bash
+        run: |
+          problems=0
+          total=0
+
+          files='
+          .gitignore
+          .editorconfig
+          go.mod
+          go.sum
+          .github/dependabot.yml
+          .github/workflows/ci.yml
+          .github/workflows/security.yml
+          .github/workflows/db-migrations.yml
+          .github/workflows/tidy.yml
+          .github/workflows/integration.yml
+          cmd/api/main.go
+          api/openapi/v1.json
+          api/openapi/spec.go
+          api/openapi/spec_test.go
+          docs/adr/0001-decision-register.md
+          migrations/0001_core_identity.up.sql
+          migrations/0001_core_identity.down.sql
+          migrations/0002_telemetry.up.sql
+          migrations/0002_telemetry.down.sql
+          test/db/core_schema_test.sql
+          test/db/telemetry_schema_test.sql
+          internal/authz/authz.go
+          internal/authz/authz_test.go
+          internal/devices/deviceid.go
+          internal/devices/deviceid_test.go
+          internal/identity/jwt.go
+          internal/identity/jwt_test.go
+          internal/identity/keys.go
+          internal/identity/keys_test.go
+          internal/identity/remote_keys.go
+          internal/identity/remote_keys_test.go
+          internal/identity/middleware.go
+          internal/identity/middleware_test.go
+          internal/platform/apperr/apperr.go
+          internal/platform/apperr/apperr_test.go
+          internal/platform/buildinfo/buildinfo.go
+          internal/platform/buildinfo/buildinfo_test.go
+          internal/platform/clock/clock.go
+          internal/platform/clock/clock_test.go
+          internal/platform/config/config.go
+          internal/platform/config/config_test.go
+          internal/platform/eventbus/eventbus.go
+          internal/platform/eventbus/memory.go
+          internal/platform/eventbus/memory_test.go
+          internal/platform/httpserver/server.go
+          internal/platform/httpserver/server_test.go
+          internal/platform/httpx/errors.go
+          internal/platform/httpx/errors_test.go
+          internal/platform/logging/logging.go
+          internal/platform/logging/logging_test.go
+          internal/platform/observability/health.go
+          internal/platform/observability/health_test.go
+          internal/platform/postgres/postgres.go
+          internal/platform/postgres/postgres_test.go
+          internal/platform/ratelimit/ratelimit.go
+          internal/platform/ratelimit/ratelimit_test.go
+          internal/platform/retry/retry.go
+          internal/platform/retry/retry_test.go
+          internal/stations/code.go
+          internal/stations/code_test.go
+          internal/stations/id.go
+          internal/stations/id_test.go
+          internal/stations/binding.go
+          internal/stations/binding_test.go
+          internal/stations/station.go
+          internal/stations/station_test.go
+          internal/stations/repository.go
+          internal/stations/memory_repository.go
+          internal/stations/memory_repository_test.go
+          internal/stations/pgstore/store.go
+          internal/stations/pgstore/store_test.go
+          internal/telemetry/key.go
+          internal/telemetry/key_test.go
+          internal/telemetry/metric.go
+          internal/telemetry/metric_test.go
+          internal/telemetry/sample.go
+          internal/telemetry/sample_test.go
+          internal/telemetry/aggregate.go
+          internal/telemetry/aggregate_test.go
+          internal/telemetry/latest.go
+          internal/telemetry/latest_test.go
+          internal/timeseries/windows.go
+          internal/timeseries/windows_test.go
+          internal/timeseries/store.go
+          internal/timeseries/store_test.go
+          internal/timeseries/memory.go
+          internal/timeseries/memory_test.go
+          internal/timeseries/aggregator.go
+          internal/timeseries/aggregator_test.go
+          internal/timeseries/pgstore/store.go
+          internal/timeseries/pgstore/store_test.go
+          '
+
+          echo "=== 1. Files ==="
+          for f in $files; do
+            total=$((total + 1))
+            if [ ! -e "$f" ]; then
+              echo "MISSING   $f"
+              problems=$((problems + 1))
+            elif [ ! -s "$f" ]; then
+              echo "EMPTY     $f"
+              problems=$((problems + 1))
+            fi
+          done
+          echo "checked $total files"
+
+          expect() {
+            if ! grep -Fq -- "$2" "$1" 2>/dev/null; then
+              echo "OUTDATED  $1  (should contain: $2)"
+              problems=$((problems + 1))
+            fi
+          }
+          reject() {
+            if grep -Fq -- "$2" "$1" 2>/dev/null; then
+              echo "OUTDATED  $1  (should NOT contain: $2)"
+              problems=$((problems + 1))
+            fi
+          }
+
+          echo "=== 2. Latest versions of files that were changed later ==="
+          expect go.mod 'go 1.26'
+          reject go.mod 'go 1.24'
+          expect go.mod 'github.com/jackc/pgx/v5'
+          expect .github/workflows/ci.yml 'workflow_dispatch'
+          expect .github/workflows/ci.yml 'check-latest: true'
+          expect .github/workflows/security.yml 'workflow_dispatch'
+          expect .github/workflows/security.yml 'check-latest: true'
+          expect .github/workflows/db-migrations.yml 'ls test/db/*.sql'
+          expect .github/workflows/db-migrations.yml 'functions left'
+          expect .github/workflows/tidy.yml 'go get github.com/jackc/pgx/v5@latest'
+          expect .github/workflows/integration.yml 'TGS_TEST_DATABASE_URL'
+          expect internal/stations/station_test.go 's.CreatedAt = time.Time{}'
+          reject internal/stations/station_test.go 'AddDate(-100'
+
+          echo "=== 3. Spot checks of file contents ==="
+          expect cmd/api/main.go 'httpserver.Run'
+          expect api/openapi/v1.json '"operationId": "listHistory"'
+          expect api/openapi/spec.go 'go:embed'
+          expect docs/adr/0001-decision-register.md 'D-015'
+          expect migrations/0002_telemetry.up.sql 'ensure_telemetry_partitions'
+          expect test/db/telemetry_schema_test.sql 'America/New_York'
+          expect internal/authz/authz.go 'ScopeInvalid'
+          expect internal/devices/deviceid.go 'device_id_invalid'
+          expect internal/identity/jwt.go 'RS256'
+          expect internal/identity/remote_keys.go 'MinRefreshGap'
+          expect internal/identity/middleware.go 'RequirePermission'
+          expect internal/platform/apperr/apperr.go 'func IsRetryable'
+          expect internal/platform/config/config.go 'TGS_SHUTDOWN_TIMEOUT'
+          expect internal/platform/eventbus/memory.go 'handler_panic'
+          expect internal/platform/httpx/errors.go 'WriteError'
+          expect internal/platform/logging/logging.go '[REDACTED]'
+          expect internal/platform/observability/health.go 'SetNotReady'
+          expect internal/platform/postgres/postgres.go 'func MapError'
+          expect internal/platform/ratelimit/ratelimit.go 'MaxKeys'
+          expect internal/platform/retry/retry.go 'func Do'
+          expect internal/stations/binding.go 'ValidateBindings'
+          expect internal/stations/code.go 'DeriveStationCode'
+          expect internal/stations/id.go 'NewStationID'
+          expect internal/stations/memory_repository.go 'ReplaceDevice'
+          expect internal/stations/pgstore/store.go 'FOR UPDATE'
+          expect internal/telemetry/aggregate.go 'func Combine'
+          expect internal/telemetry/key.go 'MissingBetween'
+          expect internal/telemetry/latest.go 'OutcomeStale'
+          expect internal/telemetry/metric.go 'ValidateValue'
+          expect internal/telemetry/sample.go 'maxFutureSkew'
+          expect internal/timeseries/aggregator.go 'maxSamplesPerWindow'
+          expect internal/timeseries/memory.go 'PurgeSamplesBefore'
+          expect internal/timeseries/store.go 'DefaultRawWindowDays = 14'
+          expect internal/timeseries/windows.go 'istZone'
+          expect internal/timeseries/pgstore/store.go 'insert_telemetry_sample'
+
+          echo "=== Result ==="
+          if [ "$problems" -eq 0 ]; then
+            echo "ALL GOOD: every file is present and up to date."
+          else
+            echo "$problems problem(s) found. Fix the lines marked MISSING, EMPTY or OUTDATED above."
+            exit 1
+          fi
