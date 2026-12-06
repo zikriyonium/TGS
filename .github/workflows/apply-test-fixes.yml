@@ -1,0 +1,127 @@
+name: Apply test fixes (one time)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+
+      - name: Apply the test fixes
+        run: |
+          python3 - <<'PY'
+          import sys
+
+          failures = []
+
+
+          def patch(path, old, new):
+              with open(path, encoding="utf-8") as f:
+                  text = f.read()
+              n = text.count(old)
+              if n != 1:
+                  failures.append("%s: expected exactly 1 match, found %d for: %r" % (path, n, old[:70]))
+                  return
+              with open(path, "w", encoding="utf-8", newline="\n") as f:
+                  f.write(text.replace(old, new))
+              print("patched", path)
+
+
+          # 1. A trailing newline is trimmed by DeriveStationCode, so use an inner newline as the bad input.
+          patch("internal/stations/code_test.go",
+                r'strings.Repeat("A", 25), "Reoti\n"}',
+                r'strings.Repeat("A", 25), "Re\noti"}')
+
+          # 2. The two hours hold 2 mm and 3 mm of rain: the total is 5, not 4.5.
+          patch("internal/telemetry/aggregate_test.go",
+                "!near(combined.RainTotalMM, 4.5)",
+                "!near(combined.RainTotalMM, 5)")
+
+          # 3. The one sample of the second hour must be aggregated over its own hour.
+          patch("internal/telemetry/aggregate_test.go",
+                "\tlight := mustAggregate(t, hourOf(aggDevice, aggStart.Add(time.Hour), 5, []float64{100}, []float64{0}))\n"
+                "\tlight.Start, light.End = aggStart.Add(time.Hour), aggStart.Add(2*time.Hour)\n",
+                "\tsecondHourStart := aggStart.Add(time.Hour)\n"
+                "\tlight, err := AggregateWindow(aggDevice, secondHourStart, secondHourStart.Add(time.Hour), aggOpts,\n"
+                "\t\thourOf(aggDevice, secondHourStart, 5, []float64{100}, []float64{0}))\n"
+                "\tif err != nil {\n"
+                "\t\tt.Fatal(err)\n"
+                "\t}\n")
+
+          # 4. Test values must be valid temperatures (at most 85); 99 is rejected by validation.
+          patch("internal/telemetry/latest_test.go",
+                "dup := latestSample(latestDevice, 1, 10, 99)",
+                "dup := latestSample(latestDevice, 1, 10, 60)")
+          patch("internal/telemetry/latest_test.go",
+                "old := latestSample(latestDevice, 1, 9, 99)",
+                "old := latestSample(latestDevice, 1, 9, 61)")
+          patch("internal/telemetry/latest_test.go",
+                "late := latestSample(latestDevice, 1, 501, 99)",
+                "late := latestSample(latestDevice, 1, 501, 62)")
+          patch("internal/telemetry/latest_test.go",
+                "olderButLaterClock := latestSample(latestDevice, 1, 1, 99)",
+                "olderButLaterClock := latestSample(latestDevice, 1, 1, 63)")
+
+          # 5. Same problem in the in-memory timeseries store tests.
+          for old in [
+              "again := makeSample(tsDevice, 1, hourStart, 99)",
+              "insert(makeSample(tsDevice, 4, end, 99))",
+              "insert(makeSample(tsDevice, 5, hourStart.Add(-time.Second), 99))",
+              "insert(makeSample(tsOther, 1, hourStart.Add(time.Minute), 99))",
+              "unsynced := makeSample(tsDevice, 6, hourStart.Add(time.Minute), 99)",
+          ]:
+              patch("internal/timeseries/memory_test.go", old, old[:-3] + "80)" if old.endswith("99)") else old.replace("99))", "80))"))
+
+          # 6. And in the PostgreSQL timeseries store tests.
+          for old in [
+              "again := mkSample(dev, 1, 1, jan10, 99)",
+              "insert(mkSample(dev, 1, 4, end, 99))",
+              "insert(mkSample(dev, 1, 5, jan10.Add(-time.Second), 99))",
+              "insert(mkSample(other, 1, 1, jan10.Add(time.Minute), 99))",
+              "unsynced := mkSample(dev, 1, 6, jan10.Add(time.Minute), 99)",
+          ]:
+              patch("internal/timeseries/pgstore/store_test.go", old, old.replace("99))", "80))") if old.endswith("99))") else old[:-3] + "80)")
+
+          if failures:
+              print("")
+              for line in failures:
+                  print("PROBLEM:", line)
+              sys.exit(1)
+          print("all fixes applied")
+          PY
+
+      - name: Format all Go files with gofmt
+        run: |
+          echo "Files gofmt will change:"
+          gofmt -l . || true
+          gofmt -w .
+
+      - name: Show the changes
+        run: git diff --stat
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "Nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "test: fix wrong test inputs and expectations, run gofmt"
+          git push
