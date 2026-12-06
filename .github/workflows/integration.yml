@@ -44,6 +44,9 @@ jobs:
           check-latest: true
           cache: false
 
+      - name: Resolve dependencies (temporary until go.sum is committed)
+        run: go mod tidy
+
       - name: Apply migrations
         run: |
           set -euo pipefail
