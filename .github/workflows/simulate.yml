@@ -1,0 +1,50 @@
+name: Simulate
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "baseline or chaos"
+        default: "chaos"
+      stations:
+        description: "number of virtual stations"
+        default: "100"
+      duration:
+        description: "simulated time span, for example 2h"
+        default: "2h"
+      interval:
+        description: "time between samples, for example 1m"
+        default: "1m"
+      seed:
+        description: "seed (same seed gives the same data)"
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SCENARIO: ${{ inputs.scenario }}
+      STATIONS: ${{ inputs.stations }}
+      DURATION: ${{ inputs.duration }}
+      INTERVAL: ${{ inputs.interval }}
+      SEED: ${{ inputs.seed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+
+      - name: Resolve dependencies (temporary until go.sum is committed)
+        run: go mod tidy
+
+      - name: Run the simulator
+        run: go run ./cmd/simulator -scenario "$SCENARIO" -stations "$STATIONS" -duration "$DURATION" -interval "$INTERVAL" -seed "$SEED"
