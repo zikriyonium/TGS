@@ -34,6 +34,8 @@ jobs:
           if [ -n "$unformatted" ]; then
             echo "These files are not gofmt-formatted:"
             echo "$unformatted"
+            echo "---- what gofmt would change ----"
+            gofmt -d .
             exit 1
           fi
 
