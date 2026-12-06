@@ -32,11 +32,11 @@ func TestBindingValidate(t *testing.T) {
 	}
 
 	bad := map[string]Binding{
-		"zero station":       bind(StationID{}, devA, at(0), time.Time{}),
-		"invalid device":     bind(s, devices.DeviceID("x"), at(0), time.Time{}),
-		"zero start":         bind(s, devA, time.Time{}, time.Time{}),
-		"end before start":   bind(s, devA, at(5), at(1)),
-		"empty time range":   bind(s, devA, at(5), at(5)),
+		"zero station":     bind(StationID{}, devA, at(0), time.Time{}),
+		"invalid device":   bind(s, devices.DeviceID("x"), at(0), time.Time{}),
+		"zero start":       bind(s, devA, time.Time{}, time.Time{}),
+		"end before start": bind(s, devA, at(5), at(1)),
+		"empty time range": bind(s, devA, at(5), at(5)),
 	}
 	for name, b := range bad {
 		if err := b.Validate(); apperr.KindOf(err) != apperr.KindInvalid {
