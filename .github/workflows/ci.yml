@@ -37,6 +37,9 @@ jobs:
             exit 1
           fi
 
+      - name: Resolve dependencies (temporary until go.sum is committed)
+        run: go mod tidy
+
       - name: Verify modules
         run: go mod verify
 
