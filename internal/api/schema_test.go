@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/zikriyonium/TGS/internal/telemetry"
-	"github.com/zikriyonium/TGS/openapi"
+	"github.com/zikriyonium/TGS/api/openapi"
 )
 
 var specUUID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
