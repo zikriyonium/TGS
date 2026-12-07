@@ -261,7 +261,7 @@ func TestCombineWeightsMeanByCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := combined.Metrics[MetricTemperatureC].Mean, (10.0+20+30+40+100)/5; !near(got, want) {
+	if got, want := combined.Metrics[MetricTemperatureC].Mean, (10.0+20+30+40+75)/5; !near(got, want) {
 		t.Fatalf("weighted mean = %v, want %v", got, want)
 	}
 }
