@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/zikriyonium/TGS/internal/api"
+	"github.com/zikriyonium/TGS/internal/devices"
 	"github.com/zikriyonium/TGS/internal/platform/apperr"
 	"github.com/zikriyonium/TGS/internal/platform/postgres"
 	"github.com/zikriyonium/TGS/internal/stations"
@@ -215,3 +216,5 @@ func (s *Store) History(ctx context.Context, id stations.StationID, g timeseries
 	}
 	return out, nil
 }
+
+func devicesID(s string) devices.DeviceID { return devices.DeviceID(s) }
