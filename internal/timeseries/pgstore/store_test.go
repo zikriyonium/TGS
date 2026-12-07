@@ -290,6 +290,9 @@ func TestRetentionDropsOldPartitions(t *testing.T) {
 	store, pool := newStore(t)
 	dev := newDevice(t, pool)
 
+	if _, err := pool.Exec(bg, "DELETE FROM telemetry_samples WHERE device_time < '2029-12-12'"); err != nil {
+		t.Fatal(err)
+	}
 	dec10 := time.Date(2029, 12, 10, 5, 0, 0, 0, time.UTC)
 	if created, err := store.EnsurePartitions(bg, dec10, 5); err != nil {
 		t.Fatalf("EnsurePartitions() = %d, %v", created, err)

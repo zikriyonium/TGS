@@ -254,8 +254,10 @@ func TestCombineMatchesDirectAggregation(t *testing.T) {
 
 func TestCombineWeightsMeanByCount(t *testing.T) {
 	heavy := mustAggregate(t, firstHour())
-	light := mustAggregate(t, hourOf(aggDevice, aggStart.Add(time.Hour), 5, []float64{75}, []float64{0}))
-	light.Start, light.End = aggStart.Add(time.Hour), aggStart.Add(2*time.Hour)
+	light, err := AggregateWindow(aggDevice, aggStart.Add(time.Hour), aggStart.Add(2*time.Hour), aggOpts, hourOf(aggDevice, aggStart.Add(time.Hour), 5, []float64{75}, []float64{0}))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	combined, err := Combine(aggDevice, aggStart, aggStart.Add(2*time.Hour), aggOpts, []Aggregate{heavy, light})
 	if err != nil {
