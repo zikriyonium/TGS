@@ -42,7 +42,7 @@ jobs:
       PGDATABASE: tgs_test
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Apply migrations (up)
         run: |
