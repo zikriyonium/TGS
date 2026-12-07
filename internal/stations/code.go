@@ -48,7 +48,7 @@ func ParseStationCode(s string) (StationCode, error) {
 // digits and spaces only and must be at most 24 characters (document rule).
 // Village names in other scripts must be transliterated first.
 func DeriveStationCode(name string) (StationCode, error) {
-	trimmed := strings.TrimSpace(name)
+	trimmed := strings.Trim(name, " ")
 	if trimmed == "" || len(trimmed) > maxNameLen {
 		return "", errNameInvalid()
 	}

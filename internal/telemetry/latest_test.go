@@ -64,11 +64,11 @@ func TestLatestDuplicateAndStaleDoNotOverwrite(t *testing.T) {
 	l := NewLatestStore()
 	apply(t, l, latestSample(latestDevice, 1, 10, 30))
 
-	dup := latestSample(latestDevice, 1, 10, 99)
+	dup := latestSample(latestDevice, 1, 10, 45)
 	if res := apply(t, l, dup); res.Outcome != OutcomeDuplicate {
 		t.Fatalf("duplicate: %+v", res)
 	}
-	old := latestSample(latestDevice, 1, 9, 99)
+	old := latestSample(latestDevice, 1, 9, 45)
 	if res := apply(t, l, old); res.Outcome != OutcomeStale {
 		t.Fatalf("out-of-order: %+v", res)
 	}
@@ -91,7 +91,7 @@ func TestLatestRebootStartsNewBoot(t *testing.T) {
 		t.Fatalf("live boot = %d, want 2", got.Key.Boot)
 	}
 
-	late := latestSample(latestDevice, 1, 501, 99)
+	late := latestSample(latestDevice, 1, 501, 45)
 	if res := apply(t, l, late); res.Outcome != OutcomeStale {
 		t.Fatalf("a late record from the previous boot must be stale: %+v", res)
 	}
@@ -102,7 +102,7 @@ func TestLatestIgnoresWallClock(t *testing.T) {
 	newer := latestSample(latestDevice, 1, 2, 20)
 	apply(t, l, newer)
 
-	olderButLaterClock := latestSample(latestDevice, 1, 1, 99)
+	olderButLaterClock := latestSample(latestDevice, 1, 1, 45)
 	olderButLaterClock.DeviceTime = newer.DeviceTime.Add(time.Hour)
 	olderButLaterClock.ReceivedAt = olderButLaterClock.DeviceTime.Add(time.Second)
 	if res := apply(t, l, olderButLaterClock); res.Outcome != OutcomeStale {

@@ -20,7 +20,7 @@ func TestInsertSampleDeduplicates(t *testing.T) {
 	if inserted, err := store.InsertSample(bg, s); err != nil || !inserted {
 		t.Fatalf("first insert = %v, %v; want true, nil", inserted, err)
 	}
-	again := makeSample(tsDevice, 1, hourStart, 99)
+	again := makeSample(tsDevice, 1, hourStart, 45)
 	if inserted, err := store.InsertSample(bg, again); err != nil || inserted {
 		t.Fatalf("redelivery = %v, %v; want false, nil", inserted, err)
 	}
@@ -72,11 +72,11 @@ func TestSyncedSamplesFiltersAndOrders(t *testing.T) {
 	insert(makeSample(tsDevice, 3, hourStart.Add(30*time.Minute), 30))
 	insert(makeSample(tsDevice, 1, hourStart, 10))
 	insert(makeSample(tsDevice, 2, hourStart.Add(15*time.Minute), 20))
-	insert(makeSample(tsDevice, 4, end, 99))
-	insert(makeSample(tsDevice, 5, hourStart.Add(-time.Second), 99))
-	insert(makeSample(tsOther, 1, hourStart.Add(time.Minute), 99))
+	insert(makeSample(tsDevice, 4, end, 45))
+	insert(makeSample(tsDevice, 5, hourStart.Add(-time.Second), 45))
+	insert(makeSample(tsOther, 1, hourStart.Add(time.Minute), 45))
 
-	unsynced := makeSample(tsDevice, 6, hourStart.Add(time.Minute), 99)
+	unsynced := makeSample(tsDevice, 6, hourStart.Add(time.Minute), 45)
 	unsynced.ClockSynced = false
 	insert(unsynced)
 

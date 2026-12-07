@@ -93,7 +93,7 @@ func TestInsertDeduplicatesAcrossDays(t *testing.T) {
 	if ok, err := store.InsertSample(bg, first); err != nil || !ok {
 		t.Fatalf("first insert = %v, %v", ok, err)
 	}
-	again := mkSample(dev, 1, 1, jan10, 99)
+	again := mkSample(dev, 1, 1, jan10, 45)
 	again.ReceivedAt = first.ReceivedAt.Add(24 * time.Hour)
 	if ok, err := store.InsertSample(bg, again); err != nil || ok {
 		t.Fatalf("redelivery on another day = %v, %v; want false, nil", ok, err)
@@ -154,10 +154,10 @@ func TestSyncedSamplesFilterOrderAndLimit(t *testing.T) {
 	insert(mkSample(dev, 1, 3, jan10.Add(30*time.Minute), 30))
 	insert(mkSample(dev, 1, 1, jan10, 10))
 	insert(mkSample(dev, 1, 2, jan10.Add(15*time.Minute), 20))
-	insert(mkSample(dev, 1, 4, end, 99))
-	insert(mkSample(dev, 1, 5, jan10.Add(-time.Second), 99))
-	insert(mkSample(other, 1, 1, jan10.Add(time.Minute), 99))
-	unsynced := mkSample(dev, 1, 6, jan10.Add(time.Minute), 99)
+	insert(mkSample(dev, 1, 4, end, 45))
+	insert(mkSample(dev, 1, 5, jan10.Add(-time.Second), 45))
+	insert(mkSample(other, 1, 1, jan10.Add(time.Minute), 45))
+	unsynced := mkSample(dev, 1, 6, jan10.Add(time.Minute), 45)
 	unsynced.ClockSynced = false
 	insert(unsynced)
 

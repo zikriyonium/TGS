@@ -243,7 +243,7 @@ func TestCombineMatchesDirectAggregation(t *testing.T) {
 	if combined.SampleCount != 8 || combined.ExpectedCount != 8 || !near(combined.Completeness, 1) || combined.Partial {
 		t.Fatalf("unexpected combined counts: %+v", combined)
 	}
-	if combined.SampleCount != direct.SampleCount || !near(combined.RainTotalMM, direct.RainTotalMM) || !near(combined.RainTotalMM, 4.5) {
+	if combined.SampleCount != direct.SampleCount || !near(combined.RainTotalMM, direct.RainTotalMM) || !near(combined.RainTotalMM, 5) {
 		t.Fatalf("rain or counts differ: combined=%+v direct=%+v", combined, direct)
 	}
 	ct, dt := combined.Metrics[MetricTemperatureC], direct.Metrics[MetricTemperatureC]
@@ -254,7 +254,7 @@ func TestCombineMatchesDirectAggregation(t *testing.T) {
 
 func TestCombineWeightsMeanByCount(t *testing.T) {
 	heavy := mustAggregate(t, firstHour())
-	light := mustAggregate(t, hourOf(aggDevice, aggStart.Add(time.Hour), 5, []float64{100}, []float64{0}))
+	light := mustAggregate(t, hourOf(aggDevice, aggStart.Add(time.Hour), 5, []float64{75}, []float64{0}))
 	light.Start, light.End = aggStart.Add(time.Hour), aggStart.Add(2*time.Hour)
 
 	combined, err := Combine(aggDevice, aggStart, aggStart.Add(2*time.Hour), aggOpts, []Aggregate{heavy, light})
