@@ -47,14 +47,16 @@ func Status(err error) int {
 //
 // Only the stable code and the caller-safe message are written; the
 // underlying cause never leaves the process. Responses for 503 and 429 carry
-// a Retry-After header.
+// a Retry-After header unless the caller has already set one.
 func WriteError(w http.ResponseWriter, err error) {
 	status := Status(err)
-	switch status {
-	case http.StatusServiceUnavailable:
-		w.Header().Set("Retry-After", "5")
-	case http.StatusTooManyRequests:
-		w.Header().Set("Retry-After", "1")
+	if w.Header().Get("Retry-After") == "" {
+		switch status {
+		case http.StatusServiceUnavailable:
+			w.Header().Set("Retry-After", "5")
+		case http.StatusTooManyRequests:
+			w.Header().Set("Retry-After", "1")
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
