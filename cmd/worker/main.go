@@ -1,9 +1,13 @@
-// Command worker receives telemetry from the MQTT broker and stores it.
+// Command worker receives telemetry from the MQTT broker, stores it, and runs
+// the background jobs: aggregation, partitions, retention and dead-letter
+// cleanup.
 //
 // Environment: TGS_DATABASE_URL and TGS_MQTT_URL are required. Optional:
 // TGS_MQTT_CLIENT_ID (default tgs-worker-1), TGS_MQTT_USERNAME,
-// TGS_MQTT_PASSWORD, and the common TGS_* settings (TGS_HTTP_ADDR is the
-// health endpoint address; set it to a free port when running next to the API).
+// TGS_MQTT_PASSWORD, TGS_RAW_WINDOW_DAYS (default 14, at most 90),
+// TGS_SAMPLE_INTERVAL (expected time between samples, default 15s), and the
+// common TGS_* settings (TGS_HTTP_ADDR is the health endpoint address; set it
+// to a free port when running next to the API).
 package main
 
 import (
@@ -13,11 +17,15 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/zikriyonium/TGS/internal/ingestion"
+	"github.com/zikriyonium/TGS/internal/ingestion/pgdeadletter"
 	"github.com/zikriyonium/TGS/internal/ingestion/pgdirectory"
+	"github.com/zikriyonium/TGS/internal/jobs"
+	"github.com/zikriyonium/TGS/internal/jobs/pgjobs"
 	"github.com/zikriyonium/TGS/internal/platform/apperr"
 	"github.com/zikriyonium/TGS/internal/platform/buildinfo"
 	"github.com/zikriyonium/TGS/internal/platform/config"
@@ -27,6 +35,7 @@ import (
 	"github.com/zikriyonium/TGS/internal/platform/observability"
 	"github.com/zikriyonium/TGS/internal/platform/postgres"
 	"github.com/zikriyonium/TGS/internal/platform/retry"
+	"github.com/zikriyonium/TGS/internal/timeseries"
 	tspg "github.com/zikriyonium/TGS/internal/timeseries/pgstore"
 )
 
@@ -37,6 +46,30 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func envInt(name string, def int) (int, error) {
+	v := os.Getenv(name)
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, apperr.New(apperr.KindInvalid, "config_invalid", name+" must be a whole number")
+	}
+	return n, nil
+}
+
+func envDuration(name string, def time.Duration) (time.Duration, error) {
+	v := os.Getenv(name)
+	if v == "" {
+		return def, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, apperr.New(apperr.KindInvalid, "config_invalid", name+" must be a positive duration such as 15s")
+	}
+	return d, nil
 }
 
 func run() error {
@@ -57,6 +90,17 @@ func run() error {
 	clientID := os.Getenv("TGS_MQTT_CLIENT_ID")
 	if clientID == "" {
 		clientID = "tgs-worker-1"
+	}
+	rawWindowDays, err := envInt("TGS_RAW_WINDOW_DAYS", timeseries.DefaultRawWindowDays)
+	if err != nil {
+		return err
+	}
+	if err := timeseries.ValidateRawWindowDays(rawWindowDays); err != nil {
+		return err
+	}
+	sampleInterval, err := envDuration("TGS_SAMPLE_INTERVAL", 15*time.Second)
+	if err != nil {
+		return err
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -80,38 +124,71 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	deadLetters, err := pgdeadletter.New(pool)
+	if err != nil {
+		return err
+	}
 	processor, err := ingestion.NewProcessor(ingestion.ProcessorConfig{
 		Directory:  directory,
 		Store:      store,
-		DeadLetter: ingestion.NewLogDeadLetter(logger),
+		DeadLetter: deadLetters,
 		Logger:     logger,
 	})
 	if err != nil {
 		return err
 	}
 
-	ensurePartitions := func() {
-		created, err := store.EnsurePartitions(ctx, time.Now(), partitionDaysAhead)
-		if err != nil {
-			logger.Error("could not create telemetry partitions", "error", err)
-			return
-		}
-		if created > 0 {
-			logger.Info("created telemetry partitions", "count", created)
-		}
+	// Partitions must exist before the first message arrives; the job keeps
+	// creating them afterwards.
+	if created, err := store.EnsurePartitions(ctx, time.Now(), partitionDaysAhead+1); err != nil {
+		return err
+	} else if created > 0 {
+		logger.Info("created telemetry partitions", "count", created)
 	}
-	ensurePartitions()
+
+	state, err := pgjobs.NewState(pool)
+	if err != nil {
+		return err
+	}
+	locker, err := pgjobs.NewLocker(pool)
+	if err != nil {
+		return err
+	}
+	aggregator, err := timeseries.NewAggregator(store, nil, sampleInterval, 0)
+	if err != nil {
+		return err
+	}
+	aggregation, err := jobs.NewAggregationJob(jobs.AggregationConfig{
+		Index: store, Aggregator: aggregator, State: state, Logger: logger,
+	})
+	if err != nil {
+		return err
+	}
+	partitionsJob, err := jobs.EnsurePartitionsJob(store, nil, partitionDaysAhead, logger)
+	if err != nil {
+		return err
+	}
+	retentionJob, err := jobs.RetentionJob(store, state, nil, rawWindowDays, logger)
+	if err != nil {
+		return err
+	}
+	purgeJob, err := jobs.DeadLetterPurgeJob(deadLetters, nil, 30*24*time.Hour, logger)
+	if err != nil {
+		return err
+	}
+	runner, err := jobs.NewRunner(locker, logger,
+		jobs.Job{Name: "partitions", Every: 6 * time.Hour, Timeout: time.Minute, Run: partitionsJob},
+		aggregation.Job(time.Minute),
+		jobs.Job{Name: "retention", Every: 6 * time.Hour, Timeout: 10 * time.Minute, Run: retentionJob},
+		jobs.Job{Name: "dead-letter-purge", Every: 24 * time.Hour, Timeout: time.Minute, Run: purgeJob},
+	)
+	if err != nil {
+		return err
+	}
+	jobsDone := make(chan struct{})
 	go func() {
-		ticker := time.NewTicker(6 * time.Hour)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				ensurePartitions()
-			}
-		}
+		defer close(jobsDone)
+		runner.Run(ctx)
 	}()
 
 	var client *mqttx.Client
@@ -182,9 +259,14 @@ func run() error {
 		}
 	}()
 
-	logger.Info("starting worker", "build", buildinfo.String(), "env", cfg.Env, "mqtt_client_id", clientID)
-	if err := httpserver.Run(ctx, srv, cfg.ShutdownTimeout); err != nil {
-		return err
+	logger.Info("starting worker", "build", buildinfo.String(), "env", cfg.Env, "mqtt_client_id", clientID,
+		"raw_window_days", rawWindowDays, "sample_interval", sampleInterval.String())
+	runErr := httpserver.Run(ctx, srv, cfg.ShutdownTimeout)
+
+	stop()
+	<-jobsDone
+	if runErr != nil {
+		return runErr
 	}
 	logger.Info("worker stopped cleanly")
 	return nil
