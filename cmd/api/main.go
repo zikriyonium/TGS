@@ -10,8 +10,9 @@
 // (the secret of the service account of the Keycloak client). Then
 // TGS_KEYCLOAK_URL (Keycloak's address without /realms) is required;
 // TGS_KEYCLOAK_REALM (default tgs) and TGS_KEYCLOAK_CLIENT_ID (default
-// tgs-backend) are optional. Without the secret the sign-up and admin
-// endpoints do not exist (they answer 404).
+// tgs-backend) are optional. Without the secret the sign-up endpoints do not
+// exist (they answer 404). The fleet administration endpoints (stations and
+// devices) are always available to platform admins.
 package main
 
 import (
@@ -27,6 +28,8 @@ import (
 
 	"github.com/zikriyonium/TGS/internal/api"
 	apipg "github.com/zikriyonium/TGS/internal/api/pgstore"
+	devicespg "github.com/zikriyonium/TGS/internal/devices/pgstore"
+	"github.com/zikriyonium/TGS/internal/fleet"
 	"github.com/zikriyonium/TGS/internal/identity"
 	"github.com/zikriyonium/TGS/internal/identity/keycloakadmin"
 	"github.com/zikriyonium/TGS/internal/platform/apperr"
@@ -40,6 +43,7 @@ import (
 	"github.com/zikriyonium/TGS/internal/platform/ratelimit"
 	"github.com/zikriyonium/TGS/internal/signup"
 	signuppg "github.com/zikriyonium/TGS/internal/signup/pgstore"
+	stationspg "github.com/zikriyonium/TGS/internal/stations/pgstore"
 )
 
 func main() {
@@ -129,14 +133,17 @@ func run() error {
 		return ""
 	}
 
-	apiHandler := httpx.Chain(server.Routes(),
-		httpx.RequestID,
-		httpx.AccessLog(logger),
-		httpx.Recover(logger),
-		httpx.RateLimit(ipLimiter, httpx.ClientIP),
-		authenticate,
-		httpx.RateLimit(userLimiter, userKey),
-	)
+	// authenticated wraps a handler in the chain every signed-in endpoint uses.
+	authenticated := func(h http.Handler) http.Handler {
+		return httpx.Chain(h,
+			httpx.RequestID,
+			httpx.AccessLog(logger),
+			httpx.Recover(logger),
+			httpx.RateLimit(ipLimiter, httpx.ClientIP),
+			authenticate,
+			httpx.RateLimit(userLimiter, userKey),
+		)
+	}
 
 	health := observability.NewHealth(2 * time.Second)
 	if err := health.Register("database", postgres.HealthCheck(pool)); err != nil {
@@ -146,6 +153,27 @@ func run() error {
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", health.LiveHandler())
 	mux.Handle("GET /readyz", health.ReadyHandler())
+
+	stationStore, err := stationspg.New(pool)
+	if err != nil {
+		return err
+	}
+	deviceStore, err := devicespg.New(pool)
+	if err != nil {
+		return err
+	}
+	fleetService, err := fleet.NewService(fleet.Deps{Stations: stationStore, Devices: deviceStore, Logger: logger})
+	if err != nil {
+		return err
+	}
+	fleetAPI, err := api.NewFleet(fleetService, logger)
+	if err != nil {
+		return err
+	}
+	fleetHandler := authenticated(fleetAPI.Routes())
+	for _, pattern := range []string{"/v1/admin/stations", "/v1/admin/stations/", "/v1/admin/devices", "/v1/admin/devices/"} {
+		mux.Handle(pattern, fleetHandler)
+	}
 
 	if secret := os.Getenv("TGS_KEYCLOAK_CLIENT_SECRET"); secret != "" {
 		kcURL := os.Getenv("TGS_KEYCLOAK_URL")
@@ -187,17 +215,11 @@ func run() error {
 			httpx.Recover(logger),
 			httpx.RateLimit(signupLimiter, httpx.ClientIP),
 		))
-		mux.Handle("/v1/admin/", httpx.Chain(admin.Routes(),
-			httpx.RequestID,
-			httpx.AccessLog(logger),
-			httpx.Recover(logger),
-			httpx.RateLimit(ipLimiter, httpx.ClientIP),
-			authenticate,
-			httpx.RateLimit(userLimiter, userKey),
-		))
+		mux.Handle("/v1/admin/", authenticated(admin.Routes()))
 		logger.Info("station-admin sign-up is enabled")
 	}
-	mux.Handle("/", apiHandler)
+
+	mux.Handle("/", authenticated(server.Routes()))
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
