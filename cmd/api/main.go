@@ -26,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	alertspg "github.com/zikriyonium/TGS/internal/alerts/pgstore"
 	"github.com/zikriyonium/TGS/internal/api"
 	apipg "github.com/zikriyonium/TGS/internal/api/pgstore"
 	devicespg "github.com/zikriyonium/TGS/internal/devices/pgstore"
@@ -113,7 +114,11 @@ func run() error {
 		return err
 	}
 
-	server, err := api.New(api.Deps{Reader: store, PushTokens: store, Alerts: api.NoAlerts{}, Logger: logger})
+	alertStore, err := alertspg.New(pool)
+	if err != nil {
+		return err
+	}
+	server, err := api.New(api.Deps{Reader: store, PushTokens: store, Alerts: api.NewAlertsFromStore(alertStore, nil), Logger: logger})
 	if err != nil {
 		return err
 	}
