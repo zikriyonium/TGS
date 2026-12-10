@@ -95,6 +95,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /v1/stations/{stationId}/health", s.getStationHealth)
 	mux.HandleFunc("GET /v1/stations/{stationId}/history", s.listHistory)
 	mux.HandleFunc("GET /v1/stations/{stationId}/alerts", s.listAlerts)
+	mux.HandleFunc("POST /v1/stations/{stationId}/alerts/{alertId}/ack", s.acknowledgeAlert)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.WriteError(w, apperr.New(apperr.KindNotFound, "route_not_found", "no such endpoint"))
 	})
