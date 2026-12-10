@@ -3,8 +3,15 @@
 // Environment (required): TGS_DATABASE_URL, TGS_OIDC_ISSUER and
 // TGS_OIDC_AUDIENCE. Optional: TGS_OIDC_JWKS_URL (default: the issuer's
 // protocol/openid-connect/certs endpoint) and TGS_OIDC_ALLOW_INSECURE_HTTP=true
-// (local development only, allows an http:// JWKS URL), plus the common TGS_*
+// (local development only, allows http:// to Keycloak), plus the common TGS_*
 // settings (TGS_HTTP_ADDR and so on).
+//
+// Station-admin sign-up is switched on by setting TGS_KEYCLOAK_CLIENT_SECRET
+// (the secret of the service account of the Keycloak client). Then
+// TGS_KEYCLOAK_URL (Keycloak's address without /realms) is required;
+// TGS_KEYCLOAK_REALM (default tgs) and TGS_KEYCLOAK_CLIENT_ID (default
+// tgs-backend) are optional. Without the secret the sign-up and admin
+// endpoints do not exist (they answer 404).
 package main
 
 import (
@@ -21,6 +28,7 @@ import (
 	"github.com/zikriyonium/TGS/internal/api"
 	apipg "github.com/zikriyonium/TGS/internal/api/pgstore"
 	"github.com/zikriyonium/TGS/internal/identity"
+	"github.com/zikriyonium/TGS/internal/identity/keycloakadmin"
 	"github.com/zikriyonium/TGS/internal/platform/apperr"
 	"github.com/zikriyonium/TGS/internal/platform/buildinfo"
 	"github.com/zikriyonium/TGS/internal/platform/config"
@@ -30,6 +38,8 @@ import (
 	"github.com/zikriyonium/TGS/internal/platform/observability"
 	"github.com/zikriyonium/TGS/internal/platform/postgres"
 	"github.com/zikriyonium/TGS/internal/platform/ratelimit"
+	"github.com/zikriyonium/TGS/internal/signup"
+	signuppg "github.com/zikriyonium/TGS/internal/signup/pgstore"
 )
 
 func main() {
@@ -37,6 +47,13 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
 }
 
 func run() error {
@@ -59,6 +76,7 @@ func run() error {
 	if jwksURL == "" {
 		jwksURL = strings.TrimRight(issuer, "/") + "/protocol/openid-connect/certs"
 	}
+	insecureHTTP := os.Getenv("TGS_OIDC_ALLOW_INSECURE_HTTP") == "true"
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -78,10 +96,7 @@ func run() error {
 		return err
 	}
 
-	keys, err := identity.NewRemoteKeySet(identity.RemoteConfig{
-		URL:               jwksURL,
-		AllowInsecureHTTP: os.Getenv("TGS_OIDC_ALLOW_INSECURE_HTTP") == "true",
-	}, nil)
+	keys, err := identity.NewRemoteKeySet(identity.RemoteConfig{URL: jwksURL, AllowInsecureHTTP: insecureHTTP}, nil)
 	if err != nil {
 		return err
 	}
@@ -131,6 +146,57 @@ func run() error {
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", health.LiveHandler())
 	mux.Handle("GET /readyz", health.ReadyHandler())
+
+	if secret := os.Getenv("TGS_KEYCLOAK_CLIENT_SECRET"); secret != "" {
+		kcURL := os.Getenv("TGS_KEYCLOAK_URL")
+		if kcURL == "" {
+			return apperr.New(apperr.KindInvalid, "config_invalid", "TGS_KEYCLOAK_URL must be set when TGS_KEYCLOAK_CLIENT_SECRET is set")
+		}
+		idp, err := keycloakadmin.New(keycloakadmin.Config{
+			BaseURL:           kcURL,
+			Realm:             envOr("TGS_KEYCLOAK_REALM", "tgs"),
+			ClientID:          envOr("TGS_KEYCLOAK_CLIENT_ID", "tgs-backend"),
+			ClientSecret:      secret,
+			AllowInsecureHTTP: insecureHTTP,
+		}, nil)
+		if err != nil {
+			return err
+		}
+		signupStore, err := signuppg.New(pool)
+		if err != nil {
+			return err
+		}
+		signupService, err := signup.NewService(signup.Deps{Store: signupStore, Identity: idp, Logger: logger})
+		if err != nil {
+			return err
+		}
+		admin, err := api.NewAdmin(signupService, logger)
+		if err != nil {
+			return err
+		}
+
+		// The sign-up endpoint is public: the invite code is the credential.
+		// It gets a much stricter limit than the rest.
+		signupLimiter, err := ratelimit.New(ratelimit.Config{Rate: 5.0 / 60.0, Burst: 5}, nil)
+		if err != nil {
+			return err
+		}
+		mux.Handle("POST /v1/signup/station-admin", httpx.Chain(admin.PublicRoutes(),
+			httpx.RequestID,
+			httpx.AccessLog(logger),
+			httpx.Recover(logger),
+			httpx.RateLimit(signupLimiter, httpx.ClientIP),
+		))
+		mux.Handle("/v1/admin/", httpx.Chain(admin.Routes(),
+			httpx.RequestID,
+			httpx.AccessLog(logger),
+			httpx.Recover(logger),
+			httpx.RateLimit(ipLimiter, httpx.ClientIP),
+			authenticate,
+			httpx.RateLimit(userLimiter, userKey),
+		))
+		logger.Info("station-admin sign-up is enabled")
+	}
 	mux.Handle("/", apiHandler)
 
 	srv := &http.Server{
