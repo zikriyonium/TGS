@@ -243,7 +243,7 @@ func TestEverySpecRouteIsImplemented(t *testing.T) {
 		item, _ := rawItem.(map[string]any)
 		for method := range item {
 			count++
-			target := strings.NewReplacer("{stationId}", stationA, "{pushTokenId}", "00000000-0000-4000-8000-0000000000ff").Replace(template)
+			target := strings.NewReplacer("{stationId}", stationA, "{pushTokenId}", "00000000-0000-4000-8000-0000000000ff", "{alertId}", "00000000-0000-4000-8000-0000000000fe").Replace(template)
 			body := ""
 			if strings.ToUpper(method) == http.MethodPost {
 				body = `{"token":"route-check","platform":"android"}`
@@ -260,8 +260,8 @@ func TestEverySpecRouteIsImplemented(t *testing.T) {
 			}
 		}
 	}
-	if count != 9 {
-		t.Errorf("the contract has %d operations, this test expected 9: update the handlers and this test together", count)
+	if count != 10 {
+		t.Errorf("the contract has %d operations, this test expected 10: update the handlers and this test together", count)
 	}
 }
 
