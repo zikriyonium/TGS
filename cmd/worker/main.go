@@ -1,6 +1,6 @@
 // Command worker receives telemetry from the MQTT broker, stores it, and runs
-// the background jobs: aggregation, partitions, retention and dead-letter
-// cleanup.
+// the background jobs: aggregation, alerts, partitions, retention and
+// dead-letter cleanup.
 //
 // Environment: TGS_DATABASE_URL and TGS_MQTT_URL are required. Optional:
 // TGS_MQTT_CLIENT_ID (default tgs-worker-1), TGS_MQTT_USERNAME,
@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zikriyonium/TGS/internal/alerts"
+	alertspg "github.com/zikriyonium/TGS/internal/alerts/pgstore"
 	"github.com/zikriyonium/TGS/internal/ingestion"
 	"github.com/zikriyonium/TGS/internal/ingestion/pgdeadletter"
 	"github.com/zikriyonium/TGS/internal/ingestion/pgdirectory"
@@ -35,6 +37,7 @@ import (
 	"github.com/zikriyonium/TGS/internal/platform/observability"
 	"github.com/zikriyonium/TGS/internal/platform/postgres"
 	"github.com/zikriyonium/TGS/internal/platform/retry"
+	stationspg "github.com/zikriyonium/TGS/internal/stations/pgstore"
 	"github.com/zikriyonium/TGS/internal/timeseries"
 	tspg "github.com/zikriyonium/TGS/internal/timeseries/pgstore"
 )
@@ -176,9 +179,24 @@ func run() error {
 	if err != nil {
 		return err
 	}
+
+	alertStore, err := alertspg.New(pool)
+	if err != nil {
+		return err
+	}
+	stationRepo, err := stationspg.New(pool)
+	if err != nil {
+		return err
+	}
+	alertEngine, err := alerts.NewEngine(alerts.Config{Store: alertStore, Stations: stationRepo, Logger: logger})
+	if err != nil {
+		return err
+	}
+
 	runner, err := jobs.NewRunner(locker, logger,
 		jobs.Job{Name: "partitions", Every: 6 * time.Hour, Timeout: time.Minute, Run: partitionsJob},
 		aggregation.Job(time.Minute),
+		alerts.Job(alertEngine, store, 30*time.Second),
 		jobs.Job{Name: "retention", Every: 6 * time.Hour, Timeout: 10 * time.Minute, Run: retentionJob},
 		jobs.Job{Name: "dead-letter-purge", Every: 24 * time.Hour, Timeout: time.Minute, Run: purgeJob},
 	)
