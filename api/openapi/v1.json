@@ -3,7 +3,7 @@
   "info": {
     "title": "TANZIL GEO SENTINEL API",
     "version": "1.0.0",
-    "description": "Read API for the TANZIL farmer and station-admin apps. All endpoints need a Bearer access token issued by the identity provider. A station the caller cannot see is reported as 404, never 403. Timestamps are RFC 3339 in UTC. Hourly and daily windows are aligned to India Standard Time (UTC+05:30). Not in v1: forecast, advisory, alert acknowledgement, farmer access management and station-admin writes."
+    "description": "Read API for the TANZIL farmer and station-admin apps. All endpoints need a Bearer access token issued by the identity provider. A station the caller cannot see is reported as 404, never 403. Timestamps are RFC 3339 in UTC. Hourly and daily windows are aligned to India Standard Time (UTC+05:30). Acknowledging an alert needs the station-admin role: a caller who can see the station but may not do this gets 403. Not in v1: forecast, advisory, farmer access management and station-admin writes."
   },
   "servers": [
     {
