@@ -226,7 +226,7 @@
         "operationId": "listAlerts",
         "tags": ["Alerts"],
         "summary": "Alerts of a station",
-        "description": "Newest first. The alert engine is planned: until it exists this endpoint returns an empty list.",
+        "description": "Newest first. state=active (the default) returns the alerts that have not cleared; state=all also returns cleared ones.",
         "parameters": [
           { "$ref": "#/components/parameters/StationId" },
           { "$ref": "#/components/parameters/AlertState" },
@@ -244,6 +244,33 @@
           },
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/v1/stations/{stationId}/alerts/{alertId}/ack": {
+      "post": {
+        "operationId": "acknowledgeAlert",
+        "tags": ["Alerts"],
+        "summary": "Acknowledge an alert",
+        "description": "Marks the alert as seen. Needs the station-admin role for the station. Safe to repeat: the first acknowledgement time is kept.",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" },
+          { "$ref": "#/components/parameters/AlertId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "The alert, now acknowledged.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Alert" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "429": { "$ref": "#/components/responses/TooManyRequests" },
           "503": { "$ref": "#/components/responses/ServiceUnavailable" }
@@ -308,6 +335,12 @@
         "description": "End of the range, exclusive.",
         "schema": { "type": "string", "format": "date-time" }
       },
+      "AlertId": {
+        "name": "alertId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
       "AlertState": {
         "name": "state",
         "in": "query",
@@ -332,6 +365,14 @@
             "schema": { "type": "string" }
           }
         },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The caller can see the station but may not do this. Error code: permission_denied.",
         "content": {
           "application/json": {
             "schema": { "$ref": "#/components/schemas/Error" }
