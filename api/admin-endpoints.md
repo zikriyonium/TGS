@@ -51,3 +51,26 @@ code always gives `400 invite_invalid`. A taken e-mail address gives
 | Invite code | nowhere (only its SHA-256, in `signup_invites`) |
 | Request, decision, who decided | `signup_requests` |
 | Station role | `role_assignments` |
+
+
+## Fleet administration (platform admin only)
+
+These need the `station:manage` or `device:manage` permission, which only platform admins hold. Everybody else gets `404 route_not_found`. A device must be registered, and not revoked, before it can be bound.
+
+### Devices
+
+- `POST /v1/admin/devices` registers a device. Body: `{ "device_id": "ESP32-S3-...", "simulated": true }`. **`simulated` is required and cannot be changed later**; it must match what the device sends. Response `201`: `{ "device_id", "simulated", "created_at", "revoked_at": null }`. A device registered twice gives `409 device_exists`.
+- `GET /v1/admin/devices?limit=&cursor=` lists devices by ID (revoked ones included).
+- `GET /v1/admin/devices/{deviceId}` shows one device.
+- `POST /v1/admin/devices/{deviceId}/revoke` revokes it. Safe to repeat. Ingestion stops accepting the device once the workers' cache has expired (about a minute). Its station bindings stay as history; replace the device to give the station a new one.
+
+### Stations
+
+- `POST /v1/admin/stations` creates a station. Body: `{ "name", "village", "district", "state", "code"? }`. Without `code` it is derived from the name (`Reoti` becomes `TANZILREOTI`), which needs an ASCII name. For a name in another script give a `code` that starts with `TANZIL` (4 to 32 capital letters or digits). Response `201` is the station. `409 station_code_taken` or `station_name_taken` on duplicates.
+- `POST /v1/admin/stations/{stationId}/close` closes a station and ends its open device binding. Closed stations cannot get devices.
+
+### Devices of a station
+
+- `GET /v1/admin/stations/{stationId}/devices` is the device history, oldest first: `{ "items": [{ "station_id", "device_id", "from", "to" }] }`; `to` is `null` while the binding is open.
+- `POST /v1/admin/stations/{stationId}/devices` binds a device. Body: `{ "device_id", "from"? }` (`from` defaults to now and may be at most 5 minutes in the future). Response `201`.
+- `POST /v1/admin/stations/{stationId}/devices/replace` swaps the device. Body: `{ "device_id", "at"? }`. The current binding ends at `at` and the new one starts at the same instant. Response `200` with the new binding.
