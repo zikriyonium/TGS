@@ -1,0 +1,69 @@
+name: Keycloak
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "internal/identity/**"
+      - "internal/signup/**"
+      - "deploy/keycloak/**"
+      - ".github/workflows/keycloak.yml"
+  pull_request:
+    paths:
+      - "internal/identity/**"
+      - "internal/signup/**"
+      - "deploy/keycloak/**"
+      - ".github/workflows/keycloak.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keycloak:
+    name: Identity against a real Keycloak
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TGS_TEST_KEYCLOAK_URL: http://127.0.0.1:8080
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Start Keycloak
+        run: |
+          docker run -d --name keycloak -p 127.0.0.1:8080:8080 \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME=admin \
+            -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+            -v "$GITHUB_WORKSPACE/deploy/keycloak/tgs-realm-dev.json:/opt/keycloak/data/import/tgs-realm-dev.json:ro" \
+            quay.io/keycloak/keycloak:latest start-dev --import-realm
+
+      - name: Wait for the realm to be imported
+        run: |
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/realms/tgs/.well-known/openid-configuration > /dev/null; then
+              echo "Keycloak is ready after about $((i * 2)) seconds"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Keycloak did not become ready"
+          docker logs keycloak | tail -n 150
+          exit 1
+
+      # Temporary, as in the other workflows, until go.sum is committed.
+      - name: Resolve dependencies
+        run: go mod tidy
+
+      - name: Test against Keycloak
+        run: go test -race -count=1 -v -run Keycloak ./internal/...
+
+      - name: Keycloak log
+        if: failure()
+        run: docker logs keycloak | tail -n 200
