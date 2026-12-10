@@ -58,6 +58,8 @@ const PermStationAdminInvite Permission = "user:invite_station_admin"
 const PermAuditRead Permission = "audit:read"
 const PermFirmwareManage Permission = "firmware:manage"
 const PermSimulatorRun Permission = "simulator:run"
+const PermStationManage Permission = "station:manage"
+const PermDeviceManage Permission = "device:manage"
 
 var allPermissions = []Permission{
 	PermStationRead,
@@ -77,6 +79,8 @@ var allPermissions = []Permission{
 	PermAuditRead,
 	PermFirmwareManage,
 	PermSimulatorRun,
+	PermStationManage,
+	PermDeviceManage,
 }
 
 // AllPermissions returns every defined permission.
@@ -141,7 +145,7 @@ func permissionsOf(r Role) permSet {
 // globalOnly reports whether perm may only be used on the global scope.
 func globalOnly(perm Permission) bool {
 	switch perm {
-	case PermUserManage, PermStationAdminInvite, PermAuditRead, PermFirmwareManage, PermSimulatorRun:
+		case PermUserManage, PermStationAdminInvite, PermAuditRead, PermFirmwareManage, PermSimulatorRun, PermStationManage, PermDeviceManage:
 		return true
 	default:
 		return false
