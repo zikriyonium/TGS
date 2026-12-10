@@ -1,0 +1,52 @@
+# Local development stack. NOT for production: it has no TLS, default
+# passwords and an anonymous MQTT broker.
+#
+#   docker compose -f deploy/compose/docker-compose.yml up
+#
+# Then (database URL, broker, Keycloak):
+#   TGS_DATABASE_URL=postgres://tgs:tgs-dev-password@127.0.0.1:5432/tgs?sslmode=disable
+#   TGS_MQTT_URL=tcp://127.0.0.1:1883
+#   TGS_OIDC_ISSUER=http://127.0.0.1:8080/realms/tgs
+#   TGS_OIDC_AUDIENCE=tgs-api
+#   TGS_OIDC_ALLOW_INSECURE_HTTP=true
+#   TGS_KEYCLOAK_URL=http://127.0.0.1:8080
+#   TGS_KEYCLOAK_CLIENT_SECRET=dev-backend-secret-change-me
+name: tgs-dev
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: tgs
+      POSTGRES_PASSWORD: tgs-dev-password
+      POSTGRES_DB: tgs
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tgs -d tgs"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ../broker/mosquitto-test.conf:/mosquitto/config/mosquitto.conf:ro
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:latest
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ../keycloak/tgs-realm-dev.json:/opt/keycloak/data/import/tgs-realm-dev.json:ro
+
+volumes:
+  pgdata:
