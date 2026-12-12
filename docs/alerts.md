@@ -29,4 +29,4 @@ rules are planned.
 
 ## Events
 
-`alert_events` records `raised`, `escalated`, `deescalated`, `cleared` and `acknowledged`, in order. A change of the value alone records nothing. The notification sender (a later batch) reads the events with `delivered_at IS NULL` of real devices.
+`alert_events` records `raised`, `escalated`, `deescalated`, `cleared` and `acknowledged`, in order. A change of the value alone records nothing. The notification sender (see `docs/notifications.md`) processes each event of a real device once and marks it with `fanned_out_at`.
