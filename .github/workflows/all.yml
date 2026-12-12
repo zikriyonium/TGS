@@ -33,6 +33,7 @@ jobs:
           deadline=$(( $(date +%s) + 2700 ))
           declare -A state
           declare -A link
+          declare -A result
           sleep 25
 
           while true; do
