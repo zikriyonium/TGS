@@ -8,6 +8,7 @@ import (
 
 	"github.com/zikriyonium/TGS/internal/platform/apperr"
 	"github.com/zikriyonium/TGS/internal/telemetry"
+	"github.com/zikriyonium/TGS/internal/stations"
 )
 
 func fp(v float64) *float64 { return &v }
@@ -336,7 +337,7 @@ func TestAnInvalidOverrideRowIsIgnored(t *testing.T) {
 
 type failingOverrides struct{}
 
-func (failingOverrides) Overrides(context.Context, stations_StationID) ([]Override, error) {
+func (failingOverrides) Overrides(context.Context, stations.StationID) ([]Override, error) {
 	return nil, apperr.New(apperr.KindUnavailable, "db_down", "database unavailable")
 }
 
