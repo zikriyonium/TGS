@@ -32,8 +32,9 @@ jobs:
           started=$(cat started_at)
           deadline=$(( $(date +%s) + 2700 ))
           declare -A state
-          declare -A link
           declare -A result
+          declare -A link
+          declare -A runid
           sleep 25
 
           while true; do
@@ -41,11 +42,11 @@ jobs:
             for wf in $WORKFLOWS; do
               if [ "${state[$wf]:-}" = "done" ]; then continue; fi
               row=$(gh run list --repo "$REPO" --workflow "$wf" --event workflow_dispatch --limit 10 \
-                --json status,conclusion,createdAt,url \
-                | jq -r --arg s "$started" '[.[] | select(.createdAt >= $s)] | sort_by(.createdAt) | last | if . == null then "none none none" else "\(.status) \(.conclusion) \(.url)" end')
-              status=$(echo "$row" | cut -d' ' -f1)
-              conclusion=$(echo "$row" | cut -d' ' -f2)
-              link[$wf]=$(echo "$row" | cut -d' ' -f3)
+                --json databaseId,status,conclusion,createdAt,url \
+                | jq -r --arg s "$started" '[.[] | select(.createdAt >= $s)] | sort_by(.createdAt) | last | if . == null then "none none none 0" else "\(.status) \(.conclusion) \(.url) \(.databaseId)" end')
+              read -r status conclusion url id <<< "$row"
+              link[$wf]="$url"
+              runid[$wf]="$id"
               if [ "$status" = "completed" ]; then
                 state[$wf]="done"
                 result[$wf]="$conclusion"
@@ -69,5 +70,19 @@ jobs:
             conclusion="${result[$wf]:-not finished}"
             if [ "$conclusion" = "success" ]; then mark="✅ passed"; else mark="❌ $conclusion"; failed=1; fi
             echo "| $wf | $mark | ${link[$wf]:-none} |" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+          for wf in $WORKFLOWS; do
+            if [ "${result[$wf]:-}" != "success" ] && [ -n "${runid[$wf]:-}" ] && [ "${runid[$wf]}" != "0" ]; then
+              {
+                echo
+                echo "### $wf: first errors"
+                echo '```'
+                gh run view "${runid[$wf]}" --repo "$REPO" --log-failed 2>/dev/null \
+                  | grep -E -- '--- FAIL|^FAIL|panic:|\.go:[0-9]+:[0-9]+:|[Ee]rror' \
+                  | cut -c1-300 | head -40
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
           done
           exit $failed
