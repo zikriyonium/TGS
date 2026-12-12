@@ -30,3 +30,13 @@ rules are planned.
 ## Events
 
 `alert_events` records `raised`, `escalated`, `deescalated`, `cleared` and `acknowledged`, in order. A change of the value alone records nothing. The notification sender (see `docs/notifications.md`) processes each event of a real device once and marks it with `fanned_out_at`.
+
+## Per-station rules
+
+A station admin can change the rules for their station. These endpoints are not part of the public OpenAPI contract.
+
+- `GET /v1/stations/{stationId}/alert-rules` lists the rules that apply to the station: `{ "items": [{ "metric", "direction", "levels": [{ "severity", "limit" }], "hysteresis", "disabled", "custom" }] }`. `custom` is true for a rule the station changed. A rule the station switched off is listed with `disabled: true`. Anyone who can read the station's alerts may call it.
+- `PUT /v1/stations/{stationId}/alert-rules/{metric}/{direction}` changes one rule. Body: `{ "critical_limit"?, "warning_limit"?, "hysteresis"?, "disabled"? }`. A limit that is left out keeps the default, so `{"warning_limit": 35}` moves only the warning limit. A new PUT replaces the station's earlier change of that rule. `{"disabled": true}` switches the rule off for the station. For a metric and direction that have no default rule (for example humidity), give at least one limit. Needs the station-admin role (`config:write`); a farmer gets 403. Limits must keep their order (for above: critical higher than warning) and be at most 1e9 in size; otherwise 400 `alert_rule_invalid`.
+- `DELETE /v1/stations/{stationId}/alert-rules/{metric}/{direction}` removes the station's change; the default applies again. Safe to repeat.
+
+The worker reads a station's rules at most once a minute, so a change takes up to a minute to take effect. When a rule is switched off, the station's open alerts of that rule are cleared at that moment.
