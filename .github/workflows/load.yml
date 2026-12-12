@@ -1,0 +1,133 @@
+name: Load test
+
+on:
+  workflow_dispatch:
+    inputs:
+      stations:
+        description: "number of simulated stations"
+        default: "1000"
+      duration:
+        description: "simulated time span, for example 30m"
+        default: "30m"
+      interval:
+        description: "time between samples, for example 1m"
+        default: "1m"
+      min_rate:
+        description: "minimum messages per second"
+        default: "100"
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tgs_load
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: tgs_load
+      TGS_DATABASE_URL: postgres://postgres:postgres@localhost:5432/tgs_load?sslmode=disable
+      TGS_MQTT_URL: tcp://127.0.0.1:1883
+      STATIONS: ${{ inputs.stations }}
+      DURATION: ${{ inputs.duration }}
+      INTERVAL: ${{ inputs.interval }}
+      MIN_RATE: ${{ inputs.min_rate }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+
+      - name: Start Mosquitto
+        run: |
+          docker run -d --name mosquitto -p 1883:1883 \
+            -v "$PWD/deploy/broker/mosquitto-test.conf:/mosquitto/config/mosquitto.conf:ro" \
+            eclipse-mosquitto:2
+          for i in $(seq 1 30); do
+            if (echo > /dev/tcp/127.0.0.1/1883) 2>/dev/null; then
+              echo "Mosquitto is up"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs mosquitto
+          exit 1
+
+      # Temporary, as in the other workflows, until go.sum is committed.
+      - name: Resolve dependencies
+        run: go mod tidy
+
+      - name: Apply migrations
+        run: |
+          set -euo pipefail
+          for f in $(ls migrations/*.up.sql | sort); do
+            echo "Applying $f"
+            psql -v ON_ERROR_STOP=1 -f "$f"
+          done
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          mkdir -p bin
+          go build -o bin/worker ./cmd/worker
+          go build -o bin/seed ./cmd/seed
+          go build -o bin/loadtest ./cmd/loadtest
+
+      - name: Create the simulated stations
+        run: ./bin/seed -stations "$STATIONS"
+
+      - name: Start the worker
+        run: |
+          set -euo pipefail
+          TGS_HTTP_ADDR=127.0.0.1:8081 TGS_LOG_FORMAT=text nohup ./bin/worker > worker.log 2>&1 &
+          echo $! > worker.pid
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8081/readyz > /dev/null; then
+              echo "The worker is ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "The worker did not become ready"
+          tail -n 100 worker.log
+          exit 1
+
+      - name: Run the load test
+        run: ./bin/loadtest -scenario chaos -stations "$STATIONS" -duration "$DURATION" -interval "$INTERVAL" -min-rate "$MIN_RATE" -timeout 10m
+
+      - name: Stop the worker and show its log
+        if: always()
+        run: |
+          if [ -f worker.pid ]; then kill "$(cat worker.pid)" 2>/dev/null || true; fi
+          sleep 2
+          echo "---- last lines of the worker log ----"
+          tail -n 60 worker.log || true
+
+      - name: Keep the worker log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-log
+          path: worker.log
+          if-no-files-found: ignore
