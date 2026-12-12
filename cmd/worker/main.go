@@ -1,6 +1,6 @@
 // Command worker receives telemetry from the MQTT broker, stores it, and runs
-// the background jobs: aggregation, alerts, partitions, retention and
-// dead-letter cleanup.
+// the background jobs: aggregation, alerts, notifications, partitions,
+// retention and dead-letter cleanup.
 //
 // Environment: TGS_DATABASE_URL and TGS_MQTT_URL are required. Optional:
 // TGS_MQTT_CLIENT_ID (default tgs-worker-1), TGS_MQTT_USERNAME,
@@ -8,6 +8,9 @@
 // TGS_SAMPLE_INTERVAL (expected time between samples, default 15s), and the
 // common TGS_* settings (TGS_HTTP_ADDR is the health endpoint address; set it
 // to a free port when running next to the API).
+//
+// Push notifications are off unless TGS_FCM_CREDENTIALS_FILE names the
+// Firebase service-account key file.
 package main
 
 import (
@@ -28,6 +31,8 @@ import (
 	"github.com/zikriyonium/TGS/internal/ingestion/pgdirectory"
 	"github.com/zikriyonium/TGS/internal/jobs"
 	"github.com/zikriyonium/TGS/internal/jobs/pgjobs"
+	"github.com/zikriyonium/TGS/internal/notify"
+	notifypg "github.com/zikriyonium/TGS/internal/notify/pgstore"
 	"github.com/zikriyonium/TGS/internal/platform/apperr"
 	"github.com/zikriyonium/TGS/internal/platform/buildinfo"
 	"github.com/zikriyonium/TGS/internal/platform/config"
@@ -37,6 +42,7 @@ import (
 	"github.com/zikriyonium/TGS/internal/platform/observability"
 	"github.com/zikriyonium/TGS/internal/platform/postgres"
 	"github.com/zikriyonium/TGS/internal/platform/retry"
+	"github.com/zikriyonium/TGS/internal/push/fcm"
 	stationspg "github.com/zikriyonium/TGS/internal/stations/pgstore"
 	"github.com/zikriyonium/TGS/internal/timeseries"
 	tspg "github.com/zikriyonium/TGS/internal/timeseries/pgstore"
@@ -193,13 +199,38 @@ func run() error {
 		return err
 	}
 
-	runner, err := jobs.NewRunner(locker, logger,
-		jobs.Job{Name: "partitions", Every: 6 * time.Hour, Timeout: time.Minute, Run: partitionsJob},
+	allJobs := []jobs.Job{
+		{Name: "partitions", Every: 6 * time.Hour, Timeout: time.Minute, Run: partitionsJob},
 		aggregation.Job(time.Minute),
 		alerts.Job(alertEngine, store, 30*time.Second),
-		jobs.Job{Name: "retention", Every: 6 * time.Hour, Timeout: 10 * time.Minute, Run: retentionJob},
-		jobs.Job{Name: "dead-letter-purge", Every: 24 * time.Hour, Timeout: time.Minute, Run: purgeJob},
-	)
+		{Name: "retention", Every: 6 * time.Hour, Timeout: 10 * time.Minute, Run: retentionJob},
+		{Name: "dead-letter-purge", Every: 24 * time.Hour, Timeout: time.Minute, Run: purgeJob},
+	}
+
+	if path := os.Getenv("TGS_FCM_CREDENTIALS_FILE"); path != "" {
+		credentials, err := os.ReadFile(path)
+		if err != nil {
+			return apperr.New(apperr.KindInvalid, "config_invalid", "TGS_FCM_CREDENTIALS_FILE cannot be read")
+		}
+		sender, err := fcm.New(fcm.Config{CredentialsJSON: credentials}, nil)
+		if err != nil {
+			return err
+		}
+		notifyStore, err := notifypg.New(pool)
+		if err != nil {
+			return err
+		}
+		notifier, err := notify.NewService(notify.Config{Store: notifyStore, Sender: sender, Logger: logger})
+		if err != nil {
+			return err
+		}
+		allJobs = append(allJobs, notify.Job(notifier, 15*time.Second))
+		logger.Info("push notifications are on")
+	} else {
+		logger.Info("push notifications are off (TGS_FCM_CREDENTIALS_FILE is not set)")
+	}
+
+	runner, err := jobs.NewRunner(locker, logger, allJobs...)
 	if err != nil {
 		return err
 	}
