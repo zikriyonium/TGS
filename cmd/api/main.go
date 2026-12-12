@@ -179,6 +179,14 @@ func run() error {
 	for _, pattern := range []string{"/v1/admin/stations", "/v1/admin/stations/", "/v1/admin/devices", "/v1/admin/devices/"} {
 		mux.Handle(pattern, fleetHandler)
 	}
+		alertRules, err := api.NewAlertRules(api.AlertRulesDeps{Reader: store, Overrides: alertStore, Logger: logger})
+	if err != nil {
+		return err
+	}
+	ruleHandler := authenticated(alertRules.Routes())
+	mux.Handle("GET /v1/stations/{stationId}/alert-rules", ruleHandler)
+	mux.Handle("PUT /v1/stations/{stationId}/alert-rules/{metric}/{direction}", ruleHandler)
+	mux.Handle("DELETE /v1/stations/{stationId}/alert-rules/{metric}/{direction}", ruleHandler)
 
 	if secret := os.Getenv("TGS_KEYCLOAK_CLIENT_SECRET"); secret != "" {
 		kcURL := os.Getenv("TGS_KEYCLOAK_URL")
