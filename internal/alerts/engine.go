@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"sync"
 	"time"
 
 	"github.com/zikriyonium/TGS/internal/devices"
@@ -17,6 +18,12 @@ import (
 
 // DefaultMaxSampleAge is how old a reading may be and still be looked at.
 const DefaultMaxSampleAge = 5 * time.Minute
+
+// DefaultOverrideTTL is how long a station's rules are kept before they are
+// read again, so a change takes effect within this time.
+const DefaultOverrideTTL = time.Minute
+
+const maxCachedStations = 20000
 
 // StationLookup tells which station a device served at some time.
 // stations.Repository satisfies it.
@@ -41,6 +48,13 @@ type Config struct {
 	// Rules are the rules to apply. Nil selects DefaultRules.
 	Rules []Rule
 
+	// Overrides gives stations their own rules on top of Rules. Nil means
+	// every station uses Rules as they are.
+	Overrides OverrideSource
+
+	// OverrideTTL is how long a station's rules are kept. Zero selects 1 minute.
+	OverrideTTL time.Duration
+
 	// Clock supplies the current time. Nil uses the system clock.
 	Clock clock.Clock
 
@@ -63,6 +77,11 @@ type Result struct {
 	Failures    int
 }
 
+type cachedRules struct {
+	rules   []Rule
+	expires time.Time
+}
+
 // Engine compares readings with rules and keeps the alerts up to date.
 //
 // A reading is ignored when it is too old, when its device is not bound to a
@@ -70,9 +89,16 @@ type Result struct {
 // a faulted sensor's value says nothing. Evaluating the same reading again
 // changes nothing, so the engine can run as often as it likes. Only one
 // instance may evaluate at a time (the job runner's lock takes care of that).
+//
+// When a station has its own rules, they are read at most once per
+// OverrideTTL. At that moment every open alert whose rule no longer applies to
+// the station (because it was switched off) is cleared.
 type Engine struct {
 	cfg   Config
 	rules []Rule
+
+	mu    sync.Mutex
+	cache map[stations.StationID]cachedRules
 }
 
 // NewEngine creates an Engine.
@@ -80,11 +106,14 @@ func NewEngine(cfg Config) (*Engine, error) {
 	if cfg.Store == nil || cfg.Stations == nil {
 		return nil, apperr.New(apperr.KindInvalid, "alerts_config_invalid", "a store and a station lookup are required")
 	}
-	if cfg.MaxSampleAge < 0 {
-		return nil, apperr.New(apperr.KindInvalid, "alerts_config_invalid", "the maximum reading age must not be negative")
+	if cfg.MaxSampleAge < 0 || cfg.OverrideTTL < 0 {
+		return nil, apperr.New(apperr.KindInvalid, "alerts_config_invalid", "the maximum reading age and the rule cache time must not be negative")
 	}
 	if cfg.MaxSampleAge == 0 {
 		cfg.MaxSampleAge = DefaultMaxSampleAge
+	}
+	if cfg.OverrideTTL == 0 {
+		cfg.OverrideTTL = DefaultOverrideTTL
 	}
 	if cfg.Clock == nil {
 		cfg.Clock = clock.System{}
@@ -99,7 +128,70 @@ func NewEngine(cfg Config) (*Engine, error) {
 	if err := ValidateRules(rules); err != nil {
 		return nil, err
 	}
-	return &Engine{cfg: cfg, rules: rules}, nil
+	return &Engine{cfg: cfg, rules: rules, cache: make(map[stations.StationID]cachedRules)}, nil
+}
+
+func hasRule(rules []Rule, metric telemetry.Metric, direction Direction) bool {
+	for _, r := range rules {
+		if r.Metric == metric && r.Direction == direction {
+			return true
+		}
+	}
+	return false
+}
+
+// rulesFor returns the rules of a station: the default rules with the
+// station's overrides, kept for OverrideTTL.
+func (e *Engine) rulesFor(ctx context.Context, now time.Time, station stations.StationID, res *Result) ([]Rule, error) {
+	if e.cfg.Overrides == nil {
+		return e.rules, nil
+	}
+
+	e.mu.Lock()
+	entry, ok := e.cache[station]
+	e.mu.Unlock()
+	if ok && now.Before(entry.expires) {
+		return entry.rules, nil
+	}
+
+	overrides, err := e.cfg.Overrides.Overrides(ctx, station)
+	if err != nil {
+		return nil, err
+	}
+	rules, skipped := Merge(e.rules, overrides)
+	for _, skip := range skipped {
+		e.cfg.Logger.WarnContext(ctx, "a station alert rule was ignored", "station", station.String(), "code", apperr.CodeOf(skip))
+	}
+	if err := e.retire(ctx, now, station, rules, res); err != nil {
+		return nil, err
+	}
+
+	e.mu.Lock()
+	if len(e.cache) >= maxCachedStations {
+		e.cache = make(map[stations.StationID]cachedRules)
+	}
+	e.cache[station] = cachedRules{rules: rules, expires: now.Add(e.cfg.OverrideTTL)}
+	e.mu.Unlock()
+	return rules, nil
+}
+
+// retire clears the open alerts of a station whose rule no longer applies.
+func (e *Engine) retire(ctx context.Context, now time.Time, station stations.StationID, rules []Rule, res *Result) error {
+	open, err := e.cfg.Store.List(ctx, station, true, 1000, time.Time{})
+	if err != nil {
+		return err
+	}
+	for _, a := range open {
+		if hasRule(rules, a.Metric, a.Direction) {
+			continue
+		}
+		if _, err := e.cfg.Store.Clear(ctx, a.ID, a.Value, now); err != nil {
+			return err
+		}
+		res.Cleared++
+		e.log(ctx, "cleared", station, Rule{Metric: a.Metric, Direction: a.Direction}, a.Severity, a.Value, a.Simulated)
+	}
+	return nil
 }
 
 // Evaluate applies the rules to the readings. It keeps going when one
@@ -135,7 +227,12 @@ func (e *Engine) Evaluate(ctx context.Context, samples []telemetry.Sample) (Resu
 			continue
 		}
 
-		for _, rule := range e.rules {
+		rules, err := e.rulesFor(ctx, now, station, &res)
+		if err != nil {
+			fail(err)
+			continue
+		}
+		for _, rule := range rules {
 			value, ok := s.Values[rule.Metric]
 			if !ok || s.Faulted[rule.Metric] || math.IsNaN(value) || math.IsInf(value, 0) {
 				continue
