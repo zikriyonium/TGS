@@ -194,7 +194,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	alertEngine, err := alerts.NewEngine(alerts.Config{Store: alertStore, Stations: stationRepo, Logger: logger})
+		alertEngine, err := alerts.NewEngine(alerts.Config{Store: alertStore, Stations: stationRepo, Overrides: alertStore, Logger: logger})
 	if err != nil {
 		return err
 	}
