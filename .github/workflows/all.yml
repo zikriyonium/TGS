@@ -1,0 +1,72 @@
+name: All checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  run-all:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      REF: ${{ github.ref_name }}
+      WORKFLOWS: "ci.yml integration.yml security.yml db-migrations.yml keycloak.yml"
+    steps:
+      - name: Start every check
+        run: |
+          set -euo pipefail
+          date -u +%Y-%m-%dT%H:%M:%SZ > started_at
+          for wf in $WORKFLOWS; do
+            echo "Starting $wf"
+            gh workflow run "$wf" --repo "$REPO" --ref "$REF"
+          done
+
+      - name: Wait for the results
+        run: |
+          set -uo pipefail
+          started=$(cat started_at)
+          deadline=$(( $(date +%s) + 2700 ))
+          declare -A state
+          declare -A link
+          sleep 25
+
+          while true; do
+            waiting=0
+            for wf in $WORKFLOWS; do
+              if [ "${state[$wf]:-}" = "done" ]; then continue; fi
+              row=$(gh run list --repo "$REPO" --workflow "$wf" --event workflow_dispatch --limit 10 \
+                --json status,conclusion,createdAt,url \
+                | jq -r --arg s "$started" '[.[] | select(.createdAt >= $s)] | sort_by(.createdAt) | last | if . == null then "none none none" else "\(.status) \(.conclusion) \(.url)" end')
+              status=$(echo "$row" | cut -d' ' -f1)
+              conclusion=$(echo "$row" | cut -d' ' -f2)
+              link[$wf]=$(echo "$row" | cut -d' ' -f3)
+              if [ "$status" = "completed" ]; then
+                state[$wf]="done"
+                result[$wf]="$conclusion"
+              else
+                waiting=$((waiting + 1))
+              fi
+            done
+            if [ "$waiting" -eq 0 ]; then break; fi
+            if [ "$(date +%s)" -gt "$deadline" ]; then echo "Gave up waiting"; break; fi
+            sleep 20
+          done
+
+          failed=0
+          {
+            echo "## All checks"
+            echo
+            echo "| Workflow | Result | Run |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for wf in $WORKFLOWS; do
+            conclusion="${result[$wf]:-not finished}"
+            if [ "$conclusion" = "success" ]; then mark="✅ passed"; else mark="❌ $conclusion"; failed=1; fi
+            echo "| $wf | $mark | ${link[$wf]:-none} |" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          exit $failed
