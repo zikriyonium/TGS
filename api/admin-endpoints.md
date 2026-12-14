@@ -74,3 +74,14 @@ These need the `station:manage` or `device:manage` permission, which only platfo
 - `GET /v1/admin/stations/{stationId}/devices` is the device history, oldest first: `{ "items": [{ "station_id", "device_id", "from", "to" }] }`; `to` is `null` while the binding is open.
 - `POST /v1/admin/stations/{stationId}/devices` binds a device. Body: `{ "device_id", "from"? }` (`from` defaults to now and may be at most 5 minutes in the future). Response `201`.
 - `POST /v1/admin/stations/{stationId}/devices/replace` swaps the device. Body: `{ "device_id", "at"? }`. The current binding ends at `at` and the new one starts at the same instant. Response `200` with the new binding.
+
+## Farmer access (station admin)
+
+A farmer registers once with the identity provider (e-mail and password, or Google). A station admin then gives the farmer access to the station by e-mail address. These endpoints need the station admin role for that station (`farmer:grant`; a platform admin can use them for any station) and exist only when `TGS_KEYCLOAK_CLIENT_SECRET` is set. A farmer calling them gets `403`; someone who cannot see the station gets `404`.
+
+- `POST /v1/stations/{stationId}/farmers` gives access. Body: `{ "email": "farmer@example.org" }`. Response `201` for a new access, `200` if the farmer already had it: `{ "id", "email", "granted_at", "created" }`. `404 farmer_not_found` if no enabled account has that address (ask the farmer to register first). `409 farmer_email_not_verified` if the farmer has not verified the address; set `TGS_ALLOW_UNVERIFIED_FARMER_EMAIL=true` only in development.
+- `GET /v1/stations/{stationId}/farmers?limit=&cursor=` lists the farmers of the station, oldest first (at most 100 a page): `{ "items": [{ "id", "email", "granted_at" }], "next_cursor" }`. The e-mail address is read from the identity provider and is `null` if that fails.
+- `DELETE /v1/stations/{stationId}/farmers/{accessId}` takes the access away (`204`, safe to repeat). The farmer no longer sees the station and gets no more of its notifications.
+
+The e-mail address is never stored by the backend, only the farmer's account ID.
+
