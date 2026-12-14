@@ -123,15 +123,10 @@ func (s *Service) Issue(ctx context.Context, actor string, station stations.Stat
 	}
 
 	bindings, err := s.cfg.Stations.Bindings(ctx, station)
-	if err != nil {
-		return Command{}, err
-	}
-	var device = bindings
-	_ = device
-	current := ""
+	var current devices.DeviceID
 	for i := len(bindings) - 1; i >= 0; i-- {
 		if bindings[i].To.IsZero() {
-			current = string(bindings[i].DeviceID)
+			current = bindings[i].DeviceID
 			break
 		}
 	}
@@ -141,7 +136,7 @@ func (s *Service) Issue(ctx context.Context, actor string, station stations.Stat
 
 	now := s.cfg.Clock.Now().UTC()
 	c, err := s.cfg.Store.Create(ctx, NewCommand{
-		Device:  devicesID(current),
+		Device:  current,
 		Station: station,
 		Type:    t,
 		Params:  normal,
@@ -150,13 +145,6 @@ func (s *Service) Issue(ctx context.Context, actor string, station stations.Stat
 		Expires: now.Add(ttl),
 		MaxOpen: s.cfg.MaxOpenPerDevice,
 	})
-	if err != nil {
-		return Command{}, err
-	}
-	s.cfg.Logger.InfoContext(ctx, "audit", "action", "command_issued", "actor", actor,
-		"station", station.String(), "device", string(c.Device), "command", c.ID, "type", string(t))
-	return c, nil
-}
 
 // Get returns a command of the station.
 func (s *Service) Get(ctx context.Context, station stations.StationID, id string) (Command, error) {
