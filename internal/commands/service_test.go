@@ -192,7 +192,7 @@ func TestIssueRefusals(t *testing.T) {
 	}
 
 	f.clk.Advance(time.Hour)
-	if _, err := f.svc.CloseStationForTest(f.repo, f.st, f.clk.Now()); err != nil {
+	if err := f.repo.Close(bg, f.st, f.clk.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.svc.Issue(bg, "admin-1", f.st, TypeReboot, nil, 0); apperr.CodeOf(err) != "station_has_no_device" {
