@@ -5,7 +5,9 @@ import (
 	"net/url"
 	"testing"
 	"time"
-
+	"context"
+	
+	"github.com/zikriyonium/TGS/internal/devices"
 	"github.com/zikriyonium/TGS/internal/commands"
 	"github.com/zikriyonium/TGS/internal/platform/clock"
 	"github.com/zikriyonium/TGS/internal/stations"
@@ -221,3 +223,7 @@ func TestNewCommandsValidation(t *testing.T) {
 		t.Error("no reader must be refused")
 	}
 }
+
+func bg() context.Context { return context.Background() }
+
+func devicesID(s string) devices.DeviceID { return devices.DeviceID(s) }
