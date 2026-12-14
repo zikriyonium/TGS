@@ -1,6 +1,7 @@
-// Command worker receives telemetry from the MQTT broker, stores it, and runs
-// the background jobs: aggregation, alerts, notifications, partitions,
-// retention and dead-letter cleanup.
+// Command worker receives telemetry from the MQTT broker, stores it, sends
+// commands to devices and handles their answers, and runs the background
+// jobs: aggregation, alerts, notifications, commands, partitions, retention
+// and dead-letter cleanup.
 //
 // Environment: TGS_DATABASE_URL and TGS_MQTT_URL are required. Optional:
 // TGS_MQTT_CLIENT_ID (default tgs-worker-1), TGS_MQTT_USERNAME,
@@ -26,6 +27,8 @@ import (
 
 	"github.com/zikriyonium/TGS/internal/alerts"
 	alertspg "github.com/zikriyonium/TGS/internal/alerts/pgstore"
+	"github.com/zikriyonium/TGS/internal/commands"
+	commandspg "github.com/zikriyonium/TGS/internal/commands/pgstore"
 	"github.com/zikriyonium/TGS/internal/ingestion"
 	"github.com/zikriyonium/TGS/internal/ingestion/pgdeadletter"
 	"github.com/zikriyonium/TGS/internal/ingestion/pgdirectory"
@@ -155,6 +158,29 @@ func run() error {
 		logger.Info("created telemetry partitions", "count", created)
 	}
 
+	// The broker connection comes first: the command job publishes through it.
+	var client *mqttx.Client
+	connectPolicy := retry.Policy{MaxAttempts: 10, InitialDelay: time.Second, MaxDelay: 30 * time.Second, Multiplier: 2}
+	err = retry.Do(ctx, connectPolicy, func(ctx context.Context) error {
+		c, err := mqttx.Connect(ctx, mqttx.Options{
+			BrokerURL: mqttURL,
+			ClientID:  clientID,
+			Username:  os.Getenv("TGS_MQTT_USERNAME"),
+			Password:  os.Getenv("TGS_MQTT_PASSWORD"),
+			Logger:    logger,
+		})
+		if err != nil {
+			logger.Warn("could not connect to the MQTT broker", "error", err)
+			return err
+		}
+		client = c
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
 	state, err := pgjobs.NewState(pool)
 	if err != nil {
 		return err
@@ -194,7 +220,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
-		alertEngine, err := alerts.NewEngine(alerts.Config{Store: alertStore, Stations: stationRepo, Overrides: alertStore, Logger: logger})
+	alertEngine, err := alerts.NewEngine(alerts.Config{Store: alertStore, Stations: stationRepo, Overrides: alertStore, Logger: logger})
+	if err != nil {
+		return err
+	}
+
+	commandStore, err := commandspg.New(pool)
+	if err != nil {
+		return err
+	}
+	commandService, err := commands.NewService(commands.Config{
+		Store: commandStore, Stations: stationRepo, Publisher: client, Logger: logger,
+	})
 	if err != nil {
 		return err
 	}
@@ -203,6 +240,7 @@ func run() error {
 		{Name: "partitions", Every: 6 * time.Hour, Timeout: time.Minute, Run: partitionsJob},
 		aggregation.Job(time.Minute),
 		alerts.Job(alertEngine, store, 30*time.Second),
+		commands.Job(commandService, 5*time.Second),
 		{Name: "retention", Every: 6 * time.Hour, Timeout: 10 * time.Minute, Run: retentionJob},
 		{Name: "dead-letter-purge", Every: 24 * time.Hour, Timeout: time.Minute, Run: purgeJob},
 	}
@@ -240,29 +278,10 @@ func run() error {
 		runner.Run(ctx)
 	}()
 
-	var client *mqttx.Client
-	connectPolicy := retry.Policy{MaxAttempts: 10, InitialDelay: time.Second, MaxDelay: 30 * time.Second, Multiplier: 2}
-	err = retry.Do(ctx, connectPolicy, func(ctx context.Context) error {
-		c, err := mqttx.Connect(ctx, mqttx.Options{
-			BrokerURL: mqttURL,
-			ClientID:  clientID,
-			Username:  os.Getenv("TGS_MQTT_USERNAME"),
-			Password:  os.Getenv("TGS_MQTT_PASSWORD"),
-			Logger:    logger,
-		})
-		if err != nil {
-			logger.Warn("could not connect to the MQTT broker", "error", err)
-			return err
-		}
-		client = c
-		return nil
-	})
-	if err != nil {
+	if err := ingestion.Subscribe(client, processor); err != nil {
 		return err
 	}
-	defer client.Close()
-
-	if err := ingestion.Subscribe(client, processor); err != nil {
+	if err := client.Subscribe(commands.AckFilter, 1, commandService.HandleAck); err != nil {
 		return err
 	}
 
