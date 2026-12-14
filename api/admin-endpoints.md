@@ -85,3 +85,14 @@ A farmer registers once with the identity provider (e-mail and password, or Goog
 
 The e-mail address is never stored by the backend, only the farmer's account ID.
 
+
+## Commands (station admin)
+
+A station admin can send a command to the device a station has now. The command is sent by the worker, which repeats it every 30 seconds (up to 5 times) until the device answers; see `api/mqtt/commands-v1.md` for what the device does. These endpoints need the station admin role for that station (`command:issue`; a platform admin can use them for any station). A farmer gets `403`, someone who cannot see the station `404`.
+
+- `POST /v1/stations/{stationId}/commands` creates a command. Body: `{ "type", "params"?, "ttl_seconds"? }`. Types and parameters: `set_sampling_interval` with `{ "interval_s": 5 to 3600 }`, `reboot`, `sync_clock`, and `set_maintenance` with `{ "enabled": true or false }`. `ttl_seconds` (30 to 86400, default 3600) is how long the command may wait for an answer. Response `201`: `{ "id", "device_id", "seq", "type", "params", "status", "attempts", "created_at", "expires_at", "sent_at", "answered_at", "detail" }`. `409 station_has_no_device` if the station has no device, `409 command_queue_full` if the device already has 20 open commands.
+- `GET /v1/stations/{stationId}/commands?limit=&cursor=` lists the commands of the station, newest first.
+- `GET /v1/stations/{stationId}/commands/{commandId}` shows one.
+- `POST /v1/stations/{stationId}/commands/{commandId}/cancel` stops further attempts (`409 command_not_cancellable` once the device has answered, it has expired or failed). The device may already have received the command.
+
+`status` is `pending` (waiting to be sent), `sent` (waiting for the answer), `acked` (the device did it), `rejected` (the device refused it), `failed` (the device could not do it, or never answered), `expired` or `cancelled`.
