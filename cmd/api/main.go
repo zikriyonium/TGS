@@ -31,6 +31,8 @@ import (
 	alertspg "github.com/zikriyonium/TGS/internal/alerts/pgstore"
 	"github.com/zikriyonium/TGS/internal/api"
 	apipg "github.com/zikriyonium/TGS/internal/api/pgstore"
+	"github.com/zikriyonium/TGS/internal/commands"
+	commandspg "github.com/zikriyonium/TGS/internal/commands/pgstore"
 	devicespg "github.com/zikriyonium/TGS/internal/devices/pgstore"
 	"github.com/zikriyonium/TGS/internal/fleet"
 	"github.com/zikriyonium/TGS/internal/identity"
@@ -178,6 +180,24 @@ func run() error {
 		return err
 	}
 	fleetHandler := authenticated(fleetAPI.Routes())
+
+	commandStore, err := commandspg.New(pool)
+	if err != nil {
+		return err
+	}
+	commandService, err := commands.NewService(commands.Config{Store: commandStore, Stations: stationStore, Logger: logger})
+	if err != nil {
+		return err
+	}
+	commandAPI, err := api.NewCommands(commandService, store, logger)
+	if err != nil {
+		return err
+	}
+	commandHandler := authenticated(commandAPI.Routes())
+	mux.Handle("POST /v1/stations/{stationId}/commands", commandHandler)
+	mux.Handle("GET /v1/stations/{stationId}/commands", commandHandler)
+	mux.Handle("GET /v1/stations/{stationId}/commands/{commandId}", commandHandler)
+	mux.Handle("POST /v1/stations/{stationId}/commands/{commandId}/cancel", commandHandler)
 	for _, pattern := range []string{"/v1/admin/stations", "/v1/admin/stations/", "/v1/admin/devices", "/v1/admin/devices/"} {
 		mux.Handle(pattern, fleetHandler)
 	}
