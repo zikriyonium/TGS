@@ -26,6 +26,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zikriyonium/TGS/internal/access"
+	accesspg "github.com/zikriyonium/TGS/internal/access/pgstore"
 	alertspg "github.com/zikriyonium/TGS/internal/alerts/pgstore"
 	"github.com/zikriyonium/TGS/internal/api"
 	apipg "github.com/zikriyonium/TGS/internal/api/pgstore"
@@ -229,7 +231,28 @@ func run() error {
 			httpx.RateLimit(signupLimiter, httpx.ClientIP),
 		))
 		mux.Handle("/v1/admin/", authenticated(admin.Routes()))
-		logger.Info("station-admin sign-up is enabled")
+		accessStore, err := accesspg.New(pool)
+		if err != nil {
+			return err
+		}
+		accessService, err := access.NewService(access.Config{
+			Store:                accessStore,
+			Directory:            idp,
+			AllowUnverifiedEmail: os.Getenv("TGS_ALLOW_UNVERIFIED_FARMER_EMAIL") == "true",
+			Logger:               logger,
+		})
+		if err != nil {
+			return err
+		}
+		farmers, err := api.NewFarmers(accessService, store, logger)
+		if err != nil {
+			return err
+		}
+		farmerHandler := authenticated(farmers.Routes())
+		mux.Handle("GET /v1/stations/{stationId}/farmers", farmerHandler)
+		mux.Handle("POST /v1/stations/{stationId}/farmers", farmerHandler)
+		mux.Handle("DELETE /v1/stations/{stationId}/farmers/{accessId}", farmerHandler)
+		logger.Info("farmer access management is enabled")
 	}
 
 	mux.Handle("/", authenticated(server.Routes()))
