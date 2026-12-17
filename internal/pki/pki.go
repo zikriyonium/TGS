@@ -15,9 +15,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/hex"
 	"encoding/pem"
-	"fmt"
 	"io"
 	"math/big"
 	"net/url"
@@ -321,7 +319,3 @@ func IdentityOf(cert *x509.Certificate) (Identity, error) {
 	}
 	return Identity{Kind: kind, Name: name}, nil
 }
-
-func describe(i Identity) string { return fmt.Sprintf("%s %s", i.Kind, i.Name) }
-
-var _ = hex.EncodeToString
