@@ -272,6 +272,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if err := startMetrics(ctx, logger, pool, runner, processor); err != nil {
+		return err
+	}
 	jobsDone := make(chan struct{})
 	go func() {
 		defer close(jobsDone)
