@@ -5,6 +5,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"net/url"
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"io"
@@ -81,7 +82,7 @@ func (ca *CA) leaf(tmpl *x509.Certificate, pub any, random io.Reader, now time.T
 func (ca *CA) identityTemplate(kind Kind, name string) *x509.Certificate {
 	return &x509.Certificate{
 		Subject:     pkix.Name{CommonName: name, Organization: []string{organization}},
-		URIs:        []*urlURL{identityURI(kind, name)},
+		URIs:        []*url.URL{identityURI(kind, name)},
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 	}
 }
