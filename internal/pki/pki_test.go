@@ -8,7 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
-	"math/big"
+	"net/url"
 	"net"
 	"strings"
 	"testing"
@@ -394,7 +394,7 @@ func TestIssueServer(t *testing.T) {
 func TestIdentityOfRefusesOddCertificates(t *testing.T) {
 	ca, now := newTestCA(t, DomainProduction)
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	make := func(mutate func(*x509.Certificate)) *x509.Certificate {
+	build := func(mutate func(*x509.Certificate)) *x509.Certificate {
 		tmpl := ca.identityTemplate(KindDevice, string(testDevice))
 		mutate(tmpl)
 		cert, _, err := ca.leaf(tmpl, &key.PublicKey, rand.Reader, now, time.Hour*48)
@@ -408,15 +408,13 @@ func TestIdentityOfRefusesOddCertificates(t *testing.T) {
 		"no URI":                  func(c *x509.Certificate) { c.URIs = nil },
 		"two URIs":                func(c *x509.Certificate) { c.URIs = append(c.URIs, identityURI(KindDevice, "ESP32-S3-PKI-000002")) },
 		"a common name that differs": func(c *x509.Certificate) { c.Subject.CommonName = "ESP32-S3-PKI-000002" },
-		"an unknown kind":         func(c *x509.Certificate) { c.URIs = []*urlURL{identityURI("admin", string(testDevice))} },
-		"a device with a bad ID":  func(c *x509.Certificate) { c.URIs = []*urlURL{identityURI(KindDevice, "bad")}; c.Subject.CommonName = "bad" },
-		"a service with a device ID": func(c *x509.Certificate) { c.URIs = []*urlURL{identityURI(KindService, string(testDevice))} },
+		"an unknown kind":         func(c *x509.Certificate) { c.URIs = []*url.URL{identityURI("admin", string(testDevice))} },
+		"a device with a bad ID":  func(c *x509.Certificate) { c.URIs = []*url.URL{identityURI(KindDevice, "bad")}; c.Subject.CommonName = "bad" },
+		"a service with a device ID": func(c *x509.Certificate) { c.URIs = []*url.URL{identityURI(KindService, string(testDevice))} },
 	}
 	for name, mutate := range tests {
-		if _, err := IdentityOf(make(mutate)); code(err) != "pki_identity_invalid" {
+		if _, err := IdentityOf(build(mutate)); code(err) != "pki_identity_invalid" {
 			t.Errorf("%s: err = %v, want pki_identity_invalid", name, err)
 		}
 	}
 }
-
-var _ = big.NewInt
