@@ -124,6 +124,12 @@ func run() error {
 	}
 	defer pool.Close()
 
+	logger, stopAudit, auditPurge, err := startAudit(logger, pool, "worker")
+	if err != nil {
+		return err
+	}
+	defer stopAudit()
+
 	store, err := tspg.New(pool)
 	if err != nil {
 		return err
@@ -237,6 +243,7 @@ func run() error {
 	}
 
 	allJobs := []jobs.Job{
+		auditPurge,
 		{Name: "partitions", Every: 6 * time.Hour, Timeout: time.Minute, Run: partitionsJob},
 		aggregation.Job(time.Minute),
 		alerts.Job(alertEngine, store, 30*time.Second),
