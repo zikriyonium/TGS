@@ -96,6 +96,11 @@ func run() error {
 	}
 	defer pool.Close()
 
+	httpMetrics, err := newHTTPMetrics(ctx, logger, pool)
+	if err != nil {
+		return err
+	}
+
 	store, err := apipg.New(pool)
 	if err != nil {
 		return err
@@ -145,6 +150,7 @@ func run() error {
 	// authenticated wraps a handler in the chain every signed-in endpoint uses.
 	authenticated := func(h http.Handler) http.Handler {
 		return httpx.Chain(h,
+			httpMetrics,
 			httpx.RequestID,
 			httpx.AccessLog(logger),
 			httpx.Recover(logger),
