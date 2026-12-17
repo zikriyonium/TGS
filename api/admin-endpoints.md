@@ -96,3 +96,7 @@ A station admin can send a command to the device a station has now. The command 
 - `POST /v1/stations/{stationId}/commands/{commandId}/cancel` stops further attempts (`409 command_not_cancellable` once the device has answered, it has expired or failed). The device may already have received the command.
 
 `status` is `pending` (waiting to be sent), `sent` (waiting for the answer), `acked` (the device did it), `rejected` (the device refused it), `failed` (the device could not do it, or never answered), `expired` or `cancelled`.
+
+## Audit log (platform admin)
+
+`GET /v1/admin/audit` lists the audit events, newest first. See `docs/audit.md` for the fields and filters.
