@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -180,5 +179,4 @@ func TestNewRejectsANilPool(t *testing.T) {
 	if _, err := New(nil); apperr.KindOf(err) != apperr.KindInvalid {
 		t.Errorf("New(nil) error = %v", err)
 	}
-	_ = strings.ToLower
 }
