@@ -1,0 +1,84 @@
+# Prometheus alerting rules for TANZIL GEO SENTINEL. The job names (tgs-api,
+# tgs-worker) are the ones used in the scrape configuration of
+# docs/observability.md. All thresholds are PROPOSED.
+groups:
+  - name: tgs
+    rules:
+      - alert: TgsApiDown
+        expr: up{job="tgs-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The API does not answer its metrics scrape"
+
+      - alert: TgsWorkerDown
+        expr: up{job="tgs-worker"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The worker does not answer its metrics scrape"
+
+      - alert: TgsIngestionStalled
+        expr: rate(tgs_ingest_messages_received_total[10m]) == 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No telemetry message has arrived for 10 minutes"
+
+      - alert: TgsIngestionRejecting
+        expr: rate(tgs_ingest_messages_rejected_total[10m]) / rate(tgs_ingest_messages_received_total[10m]) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 5 percent of the telemetry messages are rejected"
+
+      - alert: TgsJobFailing
+        expr: increase(tgs_job_failures_total[15m]) > 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "The background job {{ $labels.job }} failed more than 3 times in 15 minutes"
+
+      - alert: TgsAggregationStale
+        expr: time() - tgs_job_last_finished_timestamp_seconds{job="aggregation"} > 300
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The aggregation job has not finished a run for 5 minutes"
+
+      - alert: TgsAlertEngineStale
+        expr: time() - tgs_job_last_finished_timestamp_seconds{job="alerts"} > 300
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The alert engine has not finished a run for 5 minutes, so alerts may be missed"
+
+      - alert: TgsDatabasePoolBusy
+        expr: tgs_db_pool_connections{state="acquired"} / tgs_db_pool_connections{state="max"} > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 90 percent of the database connections of {{ $labels.job }} are in use"
+
+      - alert: TgsApiErrors
+        expr: sum(rate(tgs_http_requests_total{status=~"5.."}[5m])) / sum(rate(tgs_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 5 percent of the API requests end in a server error"
+
+      - alert: TgsApiSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(tgs_http_request_duration_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The slowest 5 percent of the API requests take longer than a second"
