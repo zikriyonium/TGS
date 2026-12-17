@@ -31,6 +31,7 @@ import (
 	alertspg "github.com/zikriyonium/TGS/internal/alerts/pgstore"
 	"github.com/zikriyonium/TGS/internal/api"
 	apipg "github.com/zikriyonium/TGS/internal/api/pgstore"
+	auditpg "github.com/zikriyonium/TGS/internal/audit/pgstore"
 	"github.com/zikriyonium/TGS/internal/commands"
 	commandspg "github.com/zikriyonium/TGS/internal/commands/pgstore"
 	devicespg "github.com/zikriyonium/TGS/internal/devices/pgstore"
@@ -95,6 +96,12 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
+
+	logger, stopAudit, _, err := startAudit(logger, pool, "api")
+	if err != nil {
+		return err
+	}
+	defer stopAudit()
 
 	httpMetrics, err := newHTTPMetrics(ctx, logger, pool)
 	if err != nil {
@@ -186,6 +193,16 @@ func run() error {
 		return err
 	}
 	fleetHandler := authenticated(fleetAPI.Routes())
+
+	auditStore, err := auditpg.New(pool)
+	if err != nil {
+		return err
+	}
+	auditAPI, err := api.NewAudit(auditStore, logger)
+	if err != nil {
+		return err
+	}
+	mux.Handle("GET /v1/admin/audit", authenticated(auditAPI.Routes()))
 
 	commandStore, err := commandspg.New(pool)
 	if err != nil {
